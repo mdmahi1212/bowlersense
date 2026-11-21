@@ -91,11 +91,13 @@ def find_contact(
     settings: PhaseSettings,
     raw_ankle: FloatArray | None = None,
 ) -> int | None:
-    """The latest frame in ``[lo, hi]`` where the ankle lands, searching backward from ``hi``.
+    """The frame in ``[lo, hi]`` where the ankle lands.
 
-    1. On the smoothed track, find where the ankle comes down and then stays still (vertical
-       speed below ``contact_speed_h_per_s``) near its lowest point for
-       ``contact_min_frames`` frames.
+    1. On the smoothed track, find the stretches where the ankle is down and still (vertical
+       speed below ``contact_speed_h_per_s``, near its lowest point) for at least
+       ``contact_min_frames`` frames, and take the *longest* one: the planted foot. (The
+       latest one was used before, but a planted foot often wobbles just before release,
+       which split its stretch and put the "landing" a few frames before release.)
     2. Smoothing spreads the sudden stop of a foot strike over several frames, so the impact
        itself is pinned on the *unsmoothed* track (``raw_ankle``) with a change-point fit
        (``fit_impact_time``) in the window just before the still period.
@@ -105,21 +107,38 @@ def find_contact(
     n = ankle.shape[0]
     y = ankle[:, 1]
     vy = savgol_derivative(y, fps, settings.contact_velocity_window_s)
+    vx = savgol_derivative(ankle[:, 0], fps, settings.contact_velocity_window_s)
     if not np.isfinite(y[lo : hi + 1]).any():
         return None
     ground = float(np.nanmax(y[lo : hi + 1]))  # image y grows downward
     near = y >= ground - settings.contact_ground_tol_pct / 100.0 * height_px
-    still = (np.abs(vy) < settings.contact_speed_h_per_s * height_px) & near
-    still &= np.isfinite(vy)
+    # a planted foot stops in every direction: the full 2D speed is used, not just vertical
+    # (in front/behind views, or when the foot slides, vertical speed alone barely changes)
+    limit = settings.contact_speed_h_per_s * height_px
+    if settings.contact_mode == "vertical":
+        still = (np.abs(vy) < limit) & near
+    elif settings.contact_mode == "2d":
+        still = (np.hypot(vx, vy) < limit) & near
+    else:  # hybrid: vertically still, and not moving fast sideways (a pivot/drag is fine)
+        still = (np.abs(vy) < limit) & (np.abs(vx) < settings.contact_side_factor * limit) & near
+    still &= np.isfinite(vy) & np.isfinite(vx)
     m = settings.contact_min_frames
-    for f in range(hi, lo - 1, -1):
-        if f + m > n:
-            continue
-        if still[f : f + m].all() and (f == 0 or not still[f - 1]):
-            return _impact_frame(
-                raw_ankle if raw_ankle is not None else ankle, f, lo, fps, settings
-            )
-    return None
+    runs: list[tuple[int, int]] = []  # (length, start) of still stretches starting in window
+    f = lo
+    while f <= hi:
+        if still[f] and (f == 0 or not still[f - 1] or f == lo):
+            end = f
+            while end + 1 < n and still[end + 1]:
+                end += 1
+            if end - f + 1 >= m:
+                runs.append((end - f + 1, f))
+            f = end + 1
+        else:
+            f += 1
+    if not runs:
+        return None
+    _, onset = max(runs)  # longest; ties -> the later one
+    return _impact_frame(raw_ankle if raw_ankle is not None else ankle, onset, lo, fps, settings)
 
 
 def fit_impact_time(t: FloatArray, y: FloatArray, lo_t: float, hi_t: float, order: int) -> float:
@@ -263,13 +282,13 @@ def detect_phases(
         seg = ankle[lo : hi + 1, 1]
         return lo + int(np.nanargmax(seg)) if np.isfinite(seg).any() else lo
 
-    ffc = contact("front", _clamp(release - round(settings.ffc_window_s * fps), n), release, "ffc")
-    bfc = contact(
-        "back",
-        _clamp(ffc - round(settings.bfc_window_s * fps), n),
-        max(ffc - 1, 0),
-        "bfc",
-    )
+    # the foot lands a physically plausible time before the next event (never 1-2 frames)
+    ffc_lo = _clamp(release - round(settings.ffc_window_s * fps), n)
+    ffc_hi = max(ffc_lo, release - max(1, round(settings.min_ffc_before_release_s * fps)))
+    ffc = contact("front", ffc_lo, ffc_hi, "ffc")
+    bfc_lo = _clamp(ffc - round(settings.bfc_window_s * fps), n)
+    bfc_hi = max(bfc_lo, ffc - max(1, round(settings.min_bfc_before_ffc_s * fps)))
+    bfc = contact("back", bfc_lo, bfc_hi, "bfc")
 
     hip_spd = hip_speed(seq, settings.hip_speed_smooth_s)
     horizontal = seq.view in HORIZONTAL_MOTION_VIEWS and np.isfinite(hip_spd).any()

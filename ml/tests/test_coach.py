@@ -99,10 +99,10 @@ def test_summary_needs_deliveries() -> None:
 def test_template_report_is_complete() -> None:
     text = template_report(_summary())
     assert "3 deliveries" in text and "Front knee collapse" in text
-    assert "Drill:" in text and "against a limit of 20" in text
+    assert "Drill:" in text and "vs a limit of 20" in text
     assert "2D video screening only" in text and "not medical advice" in text
-    assert "Injury-risk screening" in text
-    assert "Legality: NOT LEGAL (2 legal, 1 not legal;" in text
+    assert "Injury load" in text and "Legality: not legal (2 legal, 1 not legal)" in text
+    assert len(text.split()) <= 110  # a short summary, not a report
 
 
 def test_template_report_without_faults() -> None:
@@ -279,4 +279,4 @@ def test_template_marks_unverified_verdict() -> None:
         update={"legality_screened": 0, "legality_flagged": 0, "legality_note": "Unverified: x."}
     )
     text = template_report(s)
-    assert "Legality: LEGAL (" in text and "unverified" in text and "Unverified: x." in text
+    assert "Legality: legal" in text and "unverified" in text and "Unverified: x." in text

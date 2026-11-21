@@ -780,7 +780,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         people = load_people(session_id)
         if body.track_id not in {p.track_id for p in people.people}:
             raise HTTPException(422, f"Track {body.track_id} isn't one of this video's people.")
-        options = {**(session.options or {}), "bowler_track_id": body.track_id}
+        person = next(p for p in people.people if p.track_id == body.track_id)
+        mid = len(person.frames) // 2  # remember *where* they were: ids change on re-tracking
+        anchor = [person.frames[mid], list(person.boxes[mid])]
+        options = {**(session.options or {}), "bowler_anchor": anchor}
+        options.pop("bowler_track_id", None)
         options.pop("reuse_pose", None)  # new person: pose must be estimated again
         state.repo.set_session_options(session_id, options)
         state.repo.set_session_status(session_id, "queued")

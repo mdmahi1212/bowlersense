@@ -349,7 +349,7 @@ class DeliveryAnalysis(_Model):
     injury: InjuryRisk
     fatigue_input: FatigueInput
     delivery_type: DeliveryTypeResult | None = None
-    release_source: Literal["rules", "model", "user"] = "rules"
+    release_source: Literal["rules", "model", "user", "ball"] = "rules"
     ball: BallMetrics | None = None
     ball_track: BallTrack | None = None
     comparisons: list[ReferenceComparison] = Field(default_factory=list)
@@ -405,7 +405,7 @@ class DeliveryMetrics(_Model):
     fault_measurements: dict[str, float] = Field(default_factory=dict)
     not_measured: dict[str, str] = Field(default_factory=dict)
     delivery_type: DeliveryTypeResult | None = None
-    release_source: Literal["rules", "model", "user"] = "rules"
+    release_source: Literal["rules", "model", "user", "ball"] = "rules"
     ball_notes: list[str] = Field(default_factory=list)
     ball_track: BallTrack | None = None
     comparisons: list[ReferenceComparison] = Field(default_factory=list)

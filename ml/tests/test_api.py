@@ -428,11 +428,16 @@ def test_pick_the_bowler(env: Env, clip: tuple[bytes, bytes]) -> None:
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["session"]["status"] == "queued"
-    assert body["session"]["options"]["bowler_track_id"] == 2
+    # the pick is remembered by where the person was (ids change on re-tracking)
+    assert body["session"]["options"]["bowler_anchor"] == [1, [0, 0, 10, 20]]
+    assert "bowler_track_id" not in body["session"]["options"]
     assert "reuse_pose" not in body["session"]["options"]
     job = env.repo.claim_next_job()
     assert job is not None
-    assert env.worker.options_for(job, load_local_settings_for(env)).bowler_track_id == 2
+    assert env.worker.options_for(job, load_local_settings_for(env)).bowler_anchor == (
+        1,
+        (0, 0, 10, 20),
+    )
 
 
 def load_local_settings_for(env: Env) -> LocalSettings:

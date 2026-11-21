@@ -131,59 +131,42 @@ def _num(value: float) -> str:
 
 
 def template_report(summary: CoachSummary) -> str:
-    """A complete report without an LLM: intro, top issues with numbers and drills, risk,
-    disclaimers."""
+    """A short summary without an LLM: a headline, the top issues (number vs limit and one
+    drill each), legality and load in a line, and the disclaimers."""
     s = summary
-    lines = [
-        f"You bowled {s.deliveries} deliver{'y' if s.deliveries == 1 else 'ies'} "
-        f"({s.bowling_arm}-arm, {s.view} view). Average technique score: "
-        f"{s.technique_score_mean:.0f}/100.",
-    ]
-    if s.closest_reference:
-        lines.append(f"Your action is closest to the {s.closest_reference.lower()}.")
-    if s.top_issues:
-        lines.append("")
-        lines.append(f"Your top {len(s.top_issues)} thing(s) to work on:")
-        for i, issue in enumerate(s.top_issues, 1):
-            seen = f"in {issue.deliveries_affected} of {s.deliveries} deliveries"
-            lines.append(
-                f"{i}. {issue.name} ({seen}): averaging {_num(issue.mean_value)} {issue.unit} "
-                f"against a limit of {_num(issue.threshold)}. {issue.explanation}"
-            )
-            for drill in drills_for(issue.code)[:2]:
-                lines.append(f"   - Drill: {drill.name} ({drill.reps}). {drill.description}")
-    else:
-        lines += ["", "No technique faults were found in the checks this camera view allows. "
-                      "Keep doing what you're doing."]  # fmt: skip
-    lines.append("")
     legal = s.deliveries - s.legality_flagged
-    unverified = s.deliveries - s.legality_screened
-    verdict = "NOT LEGAL" if s.legality_flagged else "LEGAL"
-    parts = [f"{legal} legal", f"{s.legality_flagged} not legal"]
-    if unverified:
-        parts.append(f"{unverified} unverified")
-    lines.append(
-        f"Legality: {verdict} ({', '.join(parts)}; elbow limit "
-        f"{s.legality_threshold_deg:.0f} deg, most {s.legality_max_extension_deg:.1f} deg). "
-        "2D video screening only; the official ICC test uses 3D motion capture."
-    )
+    verdict = "not legal" if s.legality_flagged else "legal"
+    if s.deliveries > 1:
+        verdict += f" ({legal} legal, {s.legality_flagged} not legal)"
+    if s.legality_screened < s.deliveries:
+        verdict += ", unverified"
+    lines = [
+        f"Technique {s.technique_score_mean:.0f}/100 over {s.deliveries} "
+        f"deliver{'y' if s.deliveries == 1 else 'ies'}. Legality: {verdict}, most elbow "
+        f"straightening {s.legality_max_extension_deg:.1f} deg (limit "
+        f"{s.legality_threshold_deg:.0f}). Injury load {s.injury_overall_mean:.0f}/100 "
+        f"({s.injury_band_worst})."
+    ]
+    if s.top_issues:
+        lines.append("Work on:")
+        for i, issue in enumerate(s.top_issues[:2], 1):
+            drill = next(iter(drills_for(issue.code)), None)
+            tip = f" Drill: {drill.name} ({drill.reps})." if drill else ""
+            lines.append(
+                f"{i}. {issue.name}: {_num(issue.mean_value)} {issue.unit} vs a limit of "
+                f"{_num(issue.threshold)}.{tip}"
+            )
+    else:
+        lines.append("No technique faults found in what this camera view can measure.")
     if not s.legality_screened:
         lines.append(s.legality_note)
-    drivers = "; ".join(s.injury_top_drivers[:3]) or "none elevated"
-    lines.append(
-        f"Injury-risk screening: average {s.injury_overall_mean:.0f}/100, worst band "
-        f"{s.injury_band_worst}. Main drivers: {drivers}."
-    )
-    if s.ball_speeds_kmh:
-        lines.append(
-            f"Ball speed: {min(s.ball_speeds_kmh):.0f}-{max(s.ball_speeds_kmh):.0f} km/h "
-            f"(average {sum(s.ball_speeds_kmh) / len(s.ball_speeds_kmh):.0f})."
-        )
     if s.fatigue_alerts:
-        lines.append("Fatigue: " + " ".join(s.fatigue_alerts) + ". Consider a rest.")
-    if s.consistency_score is not None:
-        lines.append(f"Consistency: {s.consistency_score:.0f}/100 across the session.")
-    lines += ["", s.injury_disclaimer + " See a qualified professional about any pain."]
+        lines.append("Fatigue: " + " ".join(s.fatigue_alerts) + ".")
+    lines.append(
+        "2D video screening only (the official ICC test uses 3D motion capture). "
+        + s.injury_disclaimer.rstrip(".")
+        + "."
+    )
     return "\n".join(lines)
 
 

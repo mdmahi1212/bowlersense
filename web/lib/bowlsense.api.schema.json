@@ -1137,7 +1137,8 @@
           "enum": [
             "rules",
             "model",
-            "user"
+            "user",
+            "ball"
           ],
           "title": "Release Source",
           "type": "string"
@@ -1372,7 +1373,8 @@
           "enum": [
             "rules",
             "model",
-            "user"
+            "user",
+            "ball"
           ],
           "title": "Release Source",
           "type": "string"
@@ -2666,6 +2668,11 @@
           ],
           "default": null,
           "title": "Front Foot No Ball"
+        },
+        "measured": {
+          "default": true,
+          "title": "Measured",
+          "type": "boolean"
         }
       },
       "required": [
@@ -2678,7 +2685,8 @@
         "verdict_text",
         "confidence",
         "note",
-        "front_foot_no_ball"
+        "front_foot_no_ball",
+        "measured"
       ],
       "title": "LegalityResult",
       "type": "object"

@@ -1,0 +1,70 @@
+"""Real-footage robustness: overlapping duplicate tracks, finding a picked person again,
+the ball leaving the hand, cut-off deliveries and impossible elbow readings."""
+
+from __future__ import annotations
+
+from bowlsense.analysis.legality import assess_legality
+from bowlsense.config import load_settings
+from bowlsense.detect.person import PersonTrack, stitch_tracks, track_at
+from bowlsense.phases.ball_release import release_from_distances
+from bowlsense.pipeline import cut_off_warnings
+from bowlsense.pose.smoothing import clean_sequence
+from synth.skeleton_gen import SynthParams, generate
+
+
+def _track(tid: int, frames: range, x0: float, width: float) -> PersonTrack:
+    boxes = [(x0 + f, 100.0, x0 + f + width, 500.0) for f in frames]
+    return PersonTrack(track_id=tid, frames=list(frames), boxes=boxes, confs=[0.9] * len(frames))
+
+
+def test_overlapping_duplicate_track_is_joined() -> None:
+    """The tracker gave the bowler a second, wider box (limbs spread) for a few frames."""
+    a = _track(1, range(0, 100), 100, 95)
+    b = _track(2, range(94, 300), 100, 190)  # same spot, wider; 6 shared frames
+    out = stitch_tracks([a, b], max_gap_frames=25, max_overlap_frames=12)
+    assert len(out) == 1 and out[0].frames == list(range(0, 300))
+
+
+def test_two_people_side_by_side_are_not_joined() -> None:
+    a = _track(1, range(0, 100), 100, 95)
+    b = _track(2, range(94, 300), 600, 95)  # overlapping in time, elsewhere in the frame
+    assert len(stitch_tracks([a, b], max_gap_frames=25, max_overlap_frames=12)) == 2
+
+
+def test_picked_person_found_again_after_retracking() -> None:
+    tracks = [_track(7, range(0, 200), 100, 95), _track(9, range(0, 200), 700, 95)]
+    assert track_at(tracks, 50, (150, 100, 245, 500)) == 7
+    assert track_at(tracks, 50, (750, 100, 845, 500)) == 9
+    assert track_at(tracks, 50, (1200, 100, 1295, 500)) is None
+
+
+def test_release_is_the_last_frame_the_ball_is_in_the_hand() -> None:
+    s = load_settings().phases
+    h = 500.0
+    dist = {10: 8.0, 11: 9.0, 12: 10.0, 13: 70.0, 14: 130.0, 15: 190.0}  # leaves after 12
+    assert release_from_distances(dist, h, s) == 12
+    assert release_from_distances({10: 8.0, 11: 9.0}, h, s) is None  # never seen leaving
+
+
+def test_cut_off_delivery_is_warned() -> None:
+    s = load_settings()
+    seq = clean_sequence(generate(SynthParams(fps=120)).sequence, s.pose)
+    from bowlsense.pipeline import analyze_delivery, delivery_metrics
+    from bowlsense.render.clipping import ClipWindow
+
+    d = analyze_delivery(seq, s)
+    w = ClipWindow(start=0, stop=d.phases.release + 1, release=d.phases.release)
+    cut = delivery_metrics(0, d, seq, w, {}, s)
+    assert cut_off_warnings([cut], 120.0)
+    ok = delivery_metrics(0, d, seq, ClipWindow(start=0, stop=len(seq.frames), release=0), {}, s)
+    assert not cut_off_warnings([ok], 120.0)
+
+
+def test_impossible_elbow_reading_cannot_be_judged() -> None:
+    s = load_settings()
+    r = generate(SynthParams(elbow_extension_deg=22.0, fps=120.0))
+    seq = clean_sequence(r.sequence, s.pose)
+    leg = s.legality.model_copy(update={"screen_max_plausible_deg": 10.0})
+    res = assess_legality(seq, r.phases, leg)
+    assert res.verdict == "cannot_judge" and not res.flagged and not res.measured
+    assert "more than an elbow can straighten" in res.verdict_text

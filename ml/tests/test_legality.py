@@ -252,7 +252,10 @@ def test_untrustworthy_clips_are_unverified() -> None:
     res = assess_legality(seq, early, leg)
     assert res.screened and res.confidence == "low" and "last 80 ms" in res.note
     assert res.verdict == "not_legal" and res.elbow_extension_deg > 15.0
-    check(seq, r.phases, leg.model_copy(update={"screen_max_plausible_deg": 10.0}), "beyond")
+    impossible = assess_legality(
+        seq, r.phases, leg.model_copy(update={"screen_max_plausible_deg": 10.0})
+    )
+    assert impossible.verdict == "cannot_judge" and not impossible.measured  # tracking error
 
 
 def test_verdict_always_follows_the_angle() -> None:

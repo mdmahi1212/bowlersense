@@ -24,6 +24,7 @@ detect:
   tracker: bytetrack.yaml         # bundled with ultralytics
   min_track_frames: 10            # shorter tracks are ignored when picking the bowler
   stitch_max_gap_s: 1.0          # join a track lost for up to this long (file time)...
+  stitch_max_overlap_s: 0.25     # ...or given a second id for up to this long (same boxes)
   stitch_max_jump: 0.5            # ...if it reappears within this many box heights...
   stitch_max_size_ratio: 1.5      # ...at a similar size (same person after an ID switch)
   colour_window_s: 0.5            # torso-colour comparisons average this long (file time)
@@ -68,6 +69,8 @@ phases:
   release_refine_frames: 3          # refine release to the wrist-height peak within +-N frames
   ffc_window_s: 0.4                 # search for front-foot contact this long before release
   bfc_window_s: 0.35                # search for back-foot contact this long before ffc
+  min_ffc_before_release_s: 0.07    # front foot lands at least this long before release...
+  min_bfc_before_ffc_s: 0.08        # ...and the back foot at least this long before that
   contact_speed_h_per_s: 0.5        # ankle vertical speed below this (heights/s) = "still"
   contact_min_frames: 3             # ...for at least this many frames
   contact_ground_tol_pct: 3.0       # ...within this % of height of the ankle's lowest point
@@ -224,7 +227,7 @@ coach:
   provider: ollama
   ollama_url: http://localhost:11434
   model: llama3.1:8b       # use qwen2.5:3b on low-RAM laptops
-  max_words: 250
+  max_words: 90             # the coach writes a short summary
   timeout_s: 120
   retries: 1
   top_issues: 3              # the report prioritises this many issues

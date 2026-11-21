@@ -104,6 +104,16 @@ def colour_distance(a: list[float] | np.ndarray, b: list[float] | np.ndarray) ->
     return float(np.sqrt(max(0.0, 1.0 - float(np.sum(np.sqrt(pa * pb))))))
 
 
+def detect_size(width: int, height: int, settings: DetectSettings) -> int:
+    """YOLO input size (its long side) so the frame's short side stays at least
+    ``person_min_short_px`` after resizing: 640 for ordinary 16:9 video, more for panoramic
+    or very wide frames, where people would otherwise shrink to a few pixels."""
+    long_side, short_side = max(width, height), max(1, min(width, height))
+    want = long_side * settings.person_min_short_px / short_side
+    size = int(np.ceil(want / 32.0) * 32)
+    return int(min(max(size, settings.person_imgsz), settings.person_max_imgsz))
+
+
 def track_people(
     frames: Iterable[tuple[int, Frame]], weights: Path, settings: DetectSettings
 ) -> list[PersonTrack]:
@@ -112,10 +122,14 @@ def track_people(
     model = _new_tracker_model(weights)
     data: dict[int, tuple[list[int], list[BBox], list[float], list[list[float]]]] = {}
     device = _device()
+    imgsz: int | None = None
     for idx, frame in frames:
+        if imgsz is None:
+            imgsz = detect_size(frame.shape[1], frame.shape[0], settings)
         results = model.track(
             frame,
             persist=True,
+            imgsz=imgsz,
             classes=[PERSON_CLASS],
             conf=settings.person_conf,
             tracker=settings.tracker,
@@ -170,6 +184,7 @@ def stitch_for(
         max_size_ratio=settings.stitch_max_size_ratio,
         max_colour_distance=settings.colour_join_threshold,
         forbidden=splits,
+        max_overlap_frames=round(settings.stitch_max_overlap_s * fps),
     )
 
 
@@ -244,6 +259,15 @@ def _mean_colours(colours: list[list[float]]) -> np.ndarray | None:
     return np.mean(np.asarray(colours, dtype=np.float64), axis=0) if colours else None
 
 
+def _containment(a: BBox, b: BBox) -> float:
+    """Intersection over the smaller box: ~1 when one box sits inside the other (the same
+    person boxed tightly and again wider with the limbs spread out)."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return ix * iy / small if small > 0 else 0.0
+
+
 def stitch_tracks(
     tracks: list[PersonTrack],
     max_gap_frames: int,
@@ -251,8 +275,15 @@ def stitch_tracks(
     max_size_ratio: float = 1.5,
     max_colour_distance: float | None = None,
     forbidden: set[tuple[int, int]] | None = None,
+    max_overlap_frames: int = 0,
+    min_overlap_contain: float = 0.8,
 ) -> list[PersonTrack]:
     """Join tracks that are the same person after the tracker lost them for a moment.
+
+    Also joins B onto A when they *overlap* by at most ``max_overlap_frames`` and their boxes
+    in the shared frames cover the same spot (one inside the other: mean intersection over
+    the smaller box >= ``min_overlap_contain``): the tracker
+    briefly gave one person two ids, which often happens in the fast arm action at release.
 
     A track B continues track A when B starts after A ends (no overlap) within
     ``max_gap_frames``, B's first box centre is within ``max_jump`` box heights of A's last
@@ -268,9 +299,25 @@ def stitch_tracks(
         ah = max(ay2 - ay1, 1.0)
         for b in ordered:
             gap = b.frames[0] - a.frames[-1]
-            if b is a or gap <= 0 or gap > max_gap_frames:
+            if b is a or gap > max_gap_frames or b.frames[-1] <= a.frames[-1]:
                 continue
             if forbidden and (a.track_id, b.track_id) in forbidden:
+                continue
+            if gap <= 0:  # overlapping: same person only if the shared boxes coincide
+                if -gap + 1 > max_overlap_frames or b.frames[0] < a.frames[0]:
+                    continue
+                shared = sorted(set(a.frames) & set(b.frames))
+                if not shared:
+                    continue
+                ious = [
+                    _containment(ba, bb)
+                    for f in shared
+                    if (ba := a.box_at(f)) is not None and (bb := b.box_at(f)) is not None
+                ]
+                if not ious:
+                    continue
+                if float(np.mean(ious)) >= min_overlap_contain:
+                    pairs.append((1.0 - float(np.mean(ious)), 0, a.track_id, b.track_id))
                 continue
             bx1, by1, bx2, by2 = b.boxes[0]
             bh = max(by2 - by1, 1.0)
@@ -302,10 +349,11 @@ def stitch_tracks(
         nxt = successor.get(t.track_id)
         while nxt is not None:
             n = by_id[nxt]
-            frames += n.frames
-            boxes += n.boxes
-            confs += n.confs
-            colours = colours + n.colours if colours and n.colours else []
+            keep = [i for i, f in enumerate(n.frames) if f > frames[-1]]  # drop the overlap
+            frames += [n.frames[i] for i in keep]
+            boxes += [n.boxes[i] for i in keep]
+            confs += [n.confs[i] for i in keep]
+            colours = colours + [n.colours[i] for i in keep] if colours and n.colours else []
             nxt = successor.get(nxt)
         out.append(
             PersonTrack(
@@ -329,6 +377,27 @@ def track_travel(track: PersonTrack) -> float:
         return 0.0
     c = np.array([((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in track.boxes])
     return float(np.abs(np.diff(c, axis=0)).sum())
+
+
+def track_at(
+    tracks: list[PersonTrack], frame: int, box: BBox, search: int = 15, min_contain: float = 0.5
+) -> int | None:
+    """The track that covers ``box`` at ``frame`` (or the nearest frame within ``search``
+    of it): how a user's pick is found again after re-tracking, since track ids can change.
+    """
+    best: tuple[float, int] | None = None
+    for t in tracks:
+        near = [f for f in t.frames if abs(f - frame) <= search]
+        if not near:
+            continue
+        f = min(near, key=lambda g: abs(g - frame))
+        b = t.box_at(f)
+        if b is None:
+            continue
+        score = _containment(b, box) - 0.01 * abs(f - frame)
+        if _containment(b, box) >= min_contain and (best is None or score > best[0]):
+            best = (score, t.track_id)
+    return None if best is None else best[1]
 
 
 def select_bowler(

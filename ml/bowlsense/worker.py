@@ -64,6 +64,11 @@ class Worker:
             backend=local.pose_backend,
             allow_low_fps=bool(opts.get("allow_low_fps", False)),
             bowler_track_id=opts.get("bowler_track_id"),
+            bowler_anchor=(
+                (int(opts["bowler_anchor"][0]), tuple(opts["bowler_anchor"][1]))
+                if opts.get("bowler_anchor")
+                else None
+            ),
             pose_json=pose_json,
             bowling_arm=bowling_arm,
             calibration_points=session.calibration,

@@ -130,8 +130,63 @@ def check_ollama(settings: object) -> None:
         client.close()
 
 
+_JOB: list[object] = []  # keeps the job handle open for the launcher's lifetime
+
+
+def kill_children_with_me() -> None:
+    """Windows: put this process in a job object that kills every process started from it
+    when the launcher exits, even if its window is closed or it is killed. Otherwise the API
+    and worker can outlive it and keep handling uploads with old code."""
+    if os.name != "nt":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = getattr(ctypes, "windll").kernel32  # noqa: B009 - Windows only
+
+    class Basic(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]  # fmt: skip
+
+    class Io(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]  # fmt: skip
+
+    class Extended(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", Basic), ("IoInfo", Io),
+            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]  # fmt: skip
+
+    k32.CreateJobObjectW.restype = wintypes.HANDLE
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    k32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    job = k32.CreateJobObjectW(None, None)
+    if not job:
+        return
+    info = Extended()
+    info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    ok = k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+    if ok and k32.AssignProcessToJobObject(job, k32.GetCurrentProcess()):
+        _JOB.append(job)  # children inherit the job; it is closed (killing them) when we exit
+
+
 def main(argv: list[str] | None = None) -> int:
     """Start the API, worker and web app; stop them all on Ctrl+C or if one exits."""
+    kill_children_with_me()
     ensure_venv()
     reconfigure = getattr(sys.stdout, "reconfigure", None)
     if reconfigure is not None:

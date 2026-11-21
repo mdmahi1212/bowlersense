@@ -294,6 +294,24 @@ def assess_legality(
         note += " " + reason
         confidence = "low"
     limit = settings.elbow_extension_threshold_deg
+    if extension > settings.screen_max_plausible_deg:  # no elbow does that: a tracking error
+        return LegalityResult(
+            elbow_extension_deg=extension,
+            threshold_deg=limit,
+            flagged=False,
+            screened=False,
+            measured=False,
+            verdict="cannot_judge",
+            verdict_text=(
+                f"Can't judge: the measured {extension:.0f} deg is more than an elbow can "
+                "straighten, so the arm wasn't tracked correctly in this clip. Film side-on "
+                "with the bowling arm clearly in view."
+            ),
+            not_screened_reason=reason,
+            confidence="low",
+            note=note,
+            front_foot_no_ball=None,
+        )
     flagged = extension > limit
     verdict, verdict_text = legality_verdict(extension, limit, flagged, problems)
     return LegalityResult(

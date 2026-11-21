@@ -286,7 +286,7 @@ export interface DeliveryAnalysis {
   injury: InjuryRisk;
   fatigue_input: FatigueInput;
   delivery_type: DeliveryTypeResult | null;
-  release_source: "rules" | "model" | "user";
+  release_source: "rules" | "model" | "user" | "ball";
   ball: BallMetrics | null;
   ball_track: BallTrack | null;
   comparisons: ReferenceComparison[];
@@ -333,6 +333,7 @@ export interface LegalityResult {
   confidence: "low" | "medium" | "high";
   note: string;
   front_foot_no_ball: boolean | null;
+  measured: boolean;
 }
 /**
  * Module C: technique faults for one delivery.
@@ -466,7 +467,7 @@ export interface DeliveryMetrics {
     [k: string]: string;
   };
   delivery_type: DeliveryTypeResult | null;
-  release_source: "rules" | "model" | "user";
+  release_source: "rules" | "model" | "user" | "ball";
   ball_notes: string[];
   ball_track: BallTrack | null;
   comparisons: ReferenceComparison[];

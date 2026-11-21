@@ -24,7 +24,7 @@ from bowlsense.analysis.legality import assess_legality
 from bowlsense.analysis.noball import detect_no_ball, rough_speed_kmh
 from bowlsense.config import Settings
 from bowlsense.detect.ball import YoloBallDetector, track_ball
-from bowlsense.detect.person import select_bowler, track_people_in_video
+from bowlsense.detect.person import select_bowler, track_at, track_people_in_video
 from bowlsense.detect.selector import load_selector
 from bowlsense.errors import BowlSenseError, InvalidInputError, PhaseDetectionError
 from bowlsense.geometry.angles import FloatArray, keypoint_track
@@ -40,6 +40,7 @@ from bowlsense.geometry.pitch import PitchCalibration
 from bowlsense.io.quality import check_pose, check_video, estimate_view
 from bowlsense.io.slowmo import SlowMotion, estimate_slowmo, retime
 from bowlsense.io.video import VideoInfo, iter_frames, probe_video, read_frame
+from bowlsense.phases.ball_release import refine_release_with_ball
 from bowlsense.phases.heuristic import detect_phases
 from bowlsense.phases.model import load_phase_model
 from bowlsense.phases.seqclf import load_classifier
@@ -138,6 +139,7 @@ def extract_pose(
     pose_json: Path | None = None,
     bowling_arm: Arm | None = None,
     people_out: Path | None = None,
+    bowler_anchor: tuple[int, tuple[float, float, float, float]] | None = None,
     slow_motion: float | None = 1.0,
     camera_view: View | None = None,
 ) -> FrontEndResult:
@@ -155,6 +157,7 @@ def extract_pose(
     ``camera_view`` (from the user) replaces the estimated camera view.
     """
     info = probe_video(video)
+    pick_warning = ""
     file_fps = info.fps
     if slow_motion is not None:  # known factor: fail fast on a clip that is too slow anyway
         check_video(info.model_copy(update={"fps": file_fps * slow_motion}), settings.video,
@@ -173,6 +176,13 @@ def extract_pose(
         tracks = track_people_in_video(video, models, settings.detect, info.fps)
         selector_file = models / settings.detect.selector_model
         scorer = load_selector(selector_file) if selector_file.is_file() else None
+        if bowler_anchor is not None:  # the user's pick, by where they were (ids can change)
+            bowler_track_id = track_at(tracks, *bowler_anchor)
+            if bowler_track_id is None:
+                pick_warning = (
+                    "The person you picked couldn't be found again, so the bowler "
+                    "was chosen automatically. Pick them again on the session page."
+                )
         bowler = select_bowler(
             tracks, info.width, settings.detect.min_track_frames, bowler_track_id,
             scorer=scorer, frame_height=info.height, n_frames=info.frame_count,
@@ -219,6 +229,8 @@ def extract_pose(
     seq = retime(seq, slowmo.factor)
     info = info.model_copy(update={"fps": file_fps * slowmo.factor})
     warnings = check_video(info, settings.video, allow_low_fps)
+    if pick_warning:
+        warnings.append(pick_warning)
     if slowmo.factor != 1.0:
         how = "detected" if slowmo.source == "auto" else "set"
         warnings.insert(
@@ -389,6 +401,20 @@ def analyze_session(
     ]
     if track_ball_flight:
         detector = YoloBallDetector(settings.storage.models_path, settings.detect, settings.ball)
+        if settings.phases.ball_release:  # the exact frame the ball leaves the hand
+            for i, (w, d) in enumerate(zip(windows, deliveries, strict=True)):
+                if d.release_source == "user":
+                    continue
+                found = refine_release_with_ball(
+                    Path(front.video.path), cleaned, w.start + d.phases.release, d.height_px,
+                    detector, settings.phases,
+                )  # fmt: skip
+                if found is not None and found != w.start + d.phases.release:
+                    redo = analyze_delivery(
+                        sub_sequence(raw, w), settings, delivery_idx=i,
+                        popping_crease=popping_crease, release=found - w.start,
+                    )  # fmt: skip
+                    deliveries[i] = redo.model_copy(update={"release_source": "ball"})
         deliveries = [
             _with_ball(front, cleaned, w, d, detector, calibration, settings)
             for w, d in zip(windows, deliveries, strict=True)
@@ -432,6 +458,7 @@ class PipelineOptions(BaseModel):
     backend: str | None = None
     allow_low_fps: bool = False
     bowler_track_id: int | None = None
+    bowler_anchor: tuple[int, tuple[float, float, float, float]] | None = None  # (frame, box)
     pose_json: Path | None = None
     bowling_arm: Arm | None = None
     calibration_points: list[list[float]] | None = None
@@ -526,6 +553,22 @@ def delivery_metrics(
     )
 
 
+def cut_off_warnings(metrics: Sequence[DeliveryMetrics], fps: float) -> list[str]:
+    """Warn when a delivery's clip ends at (or right after) its release: the video or the
+    bowler's tracking stopped there, so follow-through measures are missing."""
+    out = []
+    for d in metrics:
+        stop = d.clip_stop if d.clip_stop is not None else d.clip_start + d.phases.release + 1
+        after = (stop - (d.clip_start + d.phases.release)) / max(fps, 1e-6)
+        if after < 0.15:
+            out.append(
+                f"Delivery {d.delivery_idx + 1}: the video or the bowler's tracking ends right at "
+                "the release, so the follow-through can't be measured and the release frame may "
+                "be off. Keep filming for a second after the ball is bowled."
+            )
+    return out
+
+
 def front_foot_check(
     video: Path,
     cleaned: PoseSequence,
@@ -584,6 +627,7 @@ def run_pipeline(
         video, settings, backend=opts.backend, allow_low_fps=opts.allow_low_fps,
         bowler_track_id=opts.bowler_track_id, pose_json=opts.pose_json,
         bowling_arm=opts.bowling_arm, people_out=out_dir / "people.json",
+        bowler_anchor=opts.bowler_anchor,
         slow_motion=opts.slow_motion, camera_view=opts.camera_view,
     )  # fmt: skip
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -658,7 +702,7 @@ def run_pipeline(
         workload=workload,
         similar_pros=similar_actions(session.deliveries),
         coach_report=coach.text,
-        quality_warnings=front.warnings,
+        quality_warnings=front.warnings + cut_off_warnings(metrics, front.video.fps),
         artifacts=artifacts,
         fps=front.video.fps,
         width=front.video.width,
