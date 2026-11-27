@@ -68,3 +68,11 @@ export function cleanName(name: string | null | undefined): string {
     .trim();
   return n || "Untitled session";
 }
+
+/** Elbow straightening, or null when no angle could be measured (never a placeholder 0). */
+export function extensionOf(leg: {
+  measured?: boolean;
+  elbow_extension_deg: number;
+}): number | null {
+  return leg.measured === false ? null : leg.elbow_extension_deg;
+}

@@ -78,6 +78,8 @@ class VideoSettings(_Section):
             raise ValueError("min_fps_recommended must be >= min_fps_hard")
         return self
 
+    sharp_laplacian_var: float = Field(default=300.0, gt=0)  # this sharpness scores 100%
+
 
 class DetectSettings(_Section):
     """Person (and later ball) detection and tracking."""
@@ -134,6 +136,8 @@ class BodySettings(_Section):
 
     height_factor: float = Field(gt=0)
     height_top_frac: float = Field(gt=0, le=1)
+    arm_confident_elbow_frac: float = Field(default=0.08, gt=0)  # elbow height gap / height
+    arm_confident_speed_ratio: float = Field(default=1.3, gt=1)  # faster wrist / slower
     segment_sum_frac: float = Field(default=0.9, gt=0.5, lt=1.0)
     runup_end_before_peak_s: float = Field(ge=0)
     ankle_height_pct: float = Field(ge=0)
@@ -154,6 +158,7 @@ class PhaseSettings(_Section):
     contact_mode: Literal["vertical", "2d", "hybrid"] = "vertical"
     contact_side_factor: float = Field(default=3.0, gt=0)
     ball_release: bool = True  # refine the release by the ball leaving the hand
+    release_estimate_window_s: float = Field(default=0.03, gt=0)  # +- for estimated releases
     ball_refine_window_s: float = Field(default=0.12, gt=0, le=1)
     ball_hand_radius_h: float = Field(default=0.1, gt=0, le=0.5)
     ball_leave_frames: int = Field(default=2, ge=1)
@@ -585,6 +590,28 @@ class ServerSettings(_Section):
         ]
 
 
+class RulesSettings(_Section):
+    """The bowling-rules engine (``bowlsense.rules``): one Law edition / rule set at a time."""
+
+    ruleset_version: str = (
+        "MCC Laws of Cricket 2017 Code (3rd ed., 2022); "
+        "ICC illegal bowling action regulations (15 deg)"
+    )
+    enabled: tuple[str, ...] = (
+        "THROWING", "FRONT_FOOT_NO_BALL", "BACK_FOOT_NO_BALL", "HIGH_FULL_TOSS", "WIDE",
+    )  # fmt: skip
+    throwing_law: str = "MCC Law 21.2; ICC illegal bowling action regulations"
+    no_ball_law: str = "MCC Law 21.5.2"
+    wide_law: str = "MCC Law 22"
+    short_pitched_law: str = "MCC Law 41.6 and playing conditions"
+    throwing_margin_deg: float = Field(default=5.0, ge=0)  # 2D measurement error at high fps
+    manual_margin_deg: float = Field(default=2.0, ge=0)  # hand-clicking error
+    low_fps_margin_deg: float = Field(default=3.0, ge=0)  # extra below ``high_fps``
+    high_fps: float = Field(default=120.0, gt=0)
+    short_pitched_per_over: int = Field(default=2, ge=0)
+    short_lengths: tuple[str, ...] = ("short", "bouncer")
+
+
 class Settings(_Section):
     """All YAML-driven settings."""
 
@@ -594,6 +621,7 @@ class Settings(_Section):
     body: BodySettings
     phases: PhaseSettings
     legality: LegalitySettings
+    rules: RulesSettings = RulesSettings()
     alignment: AlignmentSettings
     faults: FaultSettings
     injury: InjurySettings

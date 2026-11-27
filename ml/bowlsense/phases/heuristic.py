@@ -49,6 +49,24 @@ def _clamp(f: int, n: int) -> int:
     return int(min(max(f, 0), n - 1))
 
 
+HIGHEST_WRIST_FRAC = 0.1  # fallback gate: the frames where the wrist is highest vs the shoulder
+
+
+def release_gate(wrist: FloatArray, shoulder: FloatArray) -> tuple[np.ndarray, bool]:
+    """Frames that can be a release: the wrist above the shoulder. If the pose never shows
+    that (the arm foreshortened in close, front or rear views), the frames where the wrist is
+    highest relative to the shoulder instead; the flag says the fallback was used."""
+    rel = wrist[:, 1] - shoulder[:, 1]  # negative = above (image y grows down)
+    above = rel < 0
+    if above.any():
+        return above, False
+    ok = np.isfinite(rel)
+    if not ok.any():
+        return above, False
+    cut = np.nanpercentile(rel[ok], HIGHEST_WRIST_FRAC * 100)
+    return ok & (rel <= cut), True
+
+
 def find_release(wrist: FloatArray, shoulder: FloatArray, fps: float, refine_frames: int) -> int:
     """Peak wrist speed while the wrist is above the shoulder, refined to the wrist-height
     peak (smallest image y) nearby.
@@ -57,7 +75,9 @@ def find_release(wrist: FloatArray, shoulder: FloatArray, fps: float, refine_fra
         PhaseDetectionError: if the wrist is never above the shoulder.
     """
     speed = linear_speed(wrist, fps)
-    above = wrist[:, 1] < shoulder[:, 1]
+    above, fallback = release_gate(wrist, shoulder)
+    if fallback:
+        log.warning("release: the wrist is never above the shoulder; used its highest frames")
     candidates = np.flatnonzero(above & np.isfinite(speed))
     if candidates.size == 0:
         raise PhaseDetectionError(

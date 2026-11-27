@@ -3,6 +3,10 @@
  * which is generated from the Python pydantic models.
  */
 import type {
+  ManualElbowPoint,
+  ModelsOut,
+  SessionComparison,
+  SessionSettingsIn,
   DrillPlan,
   Goal,
   GoalsIn,
@@ -171,6 +175,30 @@ export const api = {
     }),
   progress: (id: string) => request<ProgressOut>(`/bowlers/${encodeURIComponent(id)}/progress`),
   evaluation: () => request<EvaluationReport>("/evaluation"),
+  models: () => request<ModelsOut>("/models"),
+  cancel: (id: string) =>
+    request<SessionOut>(`/sessions/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  compare: (a: string, b: string) =>
+    request<SessionComparison>(`/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
+  setStandard: (id: string, standard: boolean, label = "") =>
+    request<SessionOut>(`/sessions/${encodeURIComponent(id)}/standard`, {
+      method: "POST",
+      ...json({ standard, label }),
+    }),
+  sessionSettings: (id: string, body: SessionSettingsIn) =>
+    request<SessionOut>(`/sessions/${encodeURIComponent(id)}/settings`, {
+      method: "POST",
+      ...json(body),
+    }),
+  setManualElbow: (id: string, points: ManualElbowPoint[]) =>
+    request<DeliveryOut>(`/deliveries/${encodeURIComponent(id)}/manual-elbow`, {
+      method: "PUT",
+      ...json({ points }),
+    }),
+  clearManualElbow: (id: string) =>
+    request<DeliveryOut>(`/deliveries/${encodeURIComponent(id)}/manual-elbow`, {
+      method: "DELETE",
+    }),
   drills: () => request<Record<string, Drill[]>>("/drills"),
   references: () => request<ReferencesOut>("/references"),
 

@@ -18,7 +18,7 @@ from pathlib import Path
 from bowlsense.config import Settings, load_settings
 from bowlsense.db.repo import JobRecord, Repository
 from bowlsense.db.session import get_engine
-from bowlsense.errors import BowlSenseError, NotFoundError
+from bowlsense.errors import BowlSenseError, JobCancelledError, NotFoundError
 from bowlsense.local_settings import LocalSettings, effective_settings, load_local_settings
 from bowlsense.offline import enable_if_requested
 from bowlsense.pipeline import PipelineOptions, run_pipeline
@@ -87,6 +87,8 @@ class Worker:
         def progress(pct: float, stage: str) -> None:
             now = time.monotonic()
             if pct >= 100 or pct - last[1] >= 1 or now - last[0] > 1:
+                if (self.repo.get_session(session.id).options or {}).get("cancel_requested"):
+                    raise JobCancelledError("Cancelled by you.")
                 self.repo.update_progress(job.id, pct, stage)
                 last[:] = [now, pct]
 
@@ -114,6 +116,10 @@ class Worker:
             log.info("job %s done (%d deliveries)", job.id, len(result.deliveries))
             return result
         except Exception as exc:
+            if isinstance(exc, JobCancelledError):
+                opts = {**(self.repo.get_session(session.id).options or {})}
+                opts.pop("cancel_requested", None)
+                self.repo.set_session_options(session.id, opts)
             if isinstance(exc, NotFoundError) and self._deleted(job):
                 log.info("job %s: its session was deleted while running; skipped", job.id)
                 return None

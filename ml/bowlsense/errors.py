@@ -100,3 +100,7 @@ class NotFoundError(DatabaseError):
         self.table = table
         self.record_id = record_id
         super().__init__(f"No {table} record with id '{record_id}'.")
+
+
+class JobCancelledError(BowlSenseError):
+    """The user cancelled the analysis."""

@@ -7,12 +7,14 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const NAV: [string, string][] = [
+  ["/dashboard", "Dashboard"],
   ["/", "Analyse"],
   ["/sessions", "Sessions"],
   ["/bowlers", "Bowlers"],
   ["/team", "Team"],
   ["/compare", "Compare actions"],
-  ["/evaluation", "Model evaluation"],
+  ["/models", "Models"],
+  ["/reports", "Reports"],
   ["/settings", "Settings"],
 ];
 

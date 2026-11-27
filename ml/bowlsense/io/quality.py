@@ -8,7 +8,7 @@ from bowlsense.config import VideoSettings
 from bowlsense.errors import LowFpsError
 from bowlsense.geometry.angles import keypoint_array, keypoint_track, midpoint
 from bowlsense.io.video import VideoInfo
-from bowlsense.schemas import KEYPOINT_NAMES, PoseSequence, View
+from bowlsense.schemas import KEYPOINT_NAMES, PoseSequence, VideoQuality, View
 
 
 def check_video(info: VideoInfo, settings: VideoSettings, allow_low_fps: bool = False) -> list[str]:
@@ -99,3 +99,58 @@ def estimate_view(seq: PoseSequence, runup: tuple[int, int], settings: VideoSett
 def bowler_centre_track(seq: PoseSequence) -> np.ndarray:
     """Hip midpoint per frame (used by tests and diagnostics)."""
     return midpoint(keypoint_track(seq, "l_hip"), keypoint_track(seq, "r_hip"))
+
+
+def sharpness(video: object, samples: int = 20) -> float | None:
+    """Median variance of the Laplacian over ``samples`` evenly spaced frames: low values mean
+    a blurry image (motion blur or focus). None if no frame could be read."""
+    import cv2
+
+    from bowlsense.io.video import iter_frames, probe_video
+
+    info = probe_video(video)  # type: ignore[arg-type]
+    n = max(1, info.frame_count)
+    wanted = {round(i * (n - 1) / max(1, samples - 1)) for i in range(samples)}
+    values = [
+        float(cv2.Laplacian(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var())
+        for idx, f in iter_frames(video, 0, max(wanted) + 1)  # type: ignore[arg-type]
+        if idx in wanted
+    ]
+    return float(np.median(values)) if values else None
+
+
+KEY_JOINTS = ("l_shoulder", "r_shoulder", "l_elbow", "r_elbow", "l_wrist", "r_wrist",
+              "l_hip", "r_hip", "l_knee", "r_knee", "l_ankle", "r_ankle", "nose")  # fmt: skip
+
+
+def _clip(v: float) -> float:
+    return float(min(1.0, max(0.0, v)))
+
+
+def video_quality(
+    info: VideoInfo, real_fps: float, seq: PoseSequence, blur: float | None, settings: VideoSettings
+) -> VideoQuality:
+    """A 0-100 recording-quality score from measured facts: resolution, real-time frame rate,
+    sharpness, how often the bowler was tracked, and how visible the key joints were."""
+    frames = len(seq.frames) or 1
+    tracked = sum(any(kp is not None for kp in f.keypoints.values()) for f in seq.frames)
+    confs = [
+        kp.conf for f in seq.frames for j in KEY_JOINTS if (kp := f.keypoints.get(j)) is not None
+    ]
+    visibility = float(np.mean(confs)) if confs else 0.0
+    parts = {
+        "resolution": _clip(info.width * info.height / (1280 * 720)),
+        "frame_rate": _clip(real_fps / settings.min_fps_recommended),
+        "sharpness": (
+            _clip((blur or 0.0) / settings.sharp_laplacian_var) if blur is not None else 0.0
+        ),
+        "tracking": _clip(tracked / frames * visibility / 0.8),
+    }
+    weights = {"resolution": 0.25, "frame_rate": 0.30, "sharpness": 0.20, "tracking": 0.25}
+    score = 100.0 * sum(weights[k] * v for k, v in parts.items())
+    return VideoQuality(
+        score=round(score, 1), width=info.width, height=info.height, real_fps=round(real_fps, 1),
+        blur_variance=None if blur is None else round(blur, 1),
+        bowler_tracked_frac=round(tracked / frames, 3), joint_visibility=round(visibility, 3),
+        components={k: round(100 * v, 1) for k, v in parts.items()},
+    )  # fmt: skip

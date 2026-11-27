@@ -18,6 +18,8 @@ test("upload a synthetic delivery and see the results", async ({ page }) => {
   await expect(page.getByTestId("technique-score")).toBeVisible({ timeout: 200_000 });
   await expect(page.getByTestId("legality-verdict").first()).toHaveText("NOT LEGAL");
   await expect(page.getByTestId("coach-report")).toContainText("not medical advice");
+  await expect(page.getByTestId("quality-card")).toBeVisible();
+  await expect(page.getByTestId("view-arm-card")).toBeVisible();
   await page.screenshot({ path: "test-results/screens/session.png", fullPage: true });
 
   await page.getByRole("link", { name: "Details" }).first().click();
@@ -33,11 +35,14 @@ test("upload a synthetic delivery and see the results", async ({ page }) => {
   await expect(page.getByText("No measurements yet.")).toBeVisible();
   await page.getByRole("tab", { name: "Faults" }).click();
   await expect(page.getByText("Front knee collapse").first()).toBeVisible();
+  await page.getByRole("tab", { name: "Legality" }).click();
+  await expect(page.getByTestId("rules-table")).toBeVisible();
+  await expect(page.getByTestId("manual-elbow")).toBeVisible();
   await page.screenshot({ path: "test-results/screens/delivery.png", fullPage: true });
 
   await page.getByRole("link", { name: "Sessions", exact: true }).first().click();
   await expect(page.getByRole("link", { name: "delivery", exact: true })).toBeVisible();
-  for (const name of ["Bowlers", "Compare actions", "Model evaluation", "Settings"]) {
+  for (const name of ["Bowlers", "Compare actions", "Models", "Settings"]) {
     await page.getByRole("link", { name, exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   }

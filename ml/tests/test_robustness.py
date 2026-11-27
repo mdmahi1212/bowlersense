@@ -113,3 +113,32 @@ def test_match_anchor_survives_one_bad_frame() -> None:
     # a mixed bag: three anchors on 7 and one that only overlaps 9 wins on votes
     mixed = [*good, (50, (750, 100, 845, 500))]
     assert match_anchor(tracks, mixed) == 7
+
+
+def test_release_gate_falls_back_to_highest_wrist() -> None:
+    import numpy as np
+
+    from bowlsense.phases.heuristic import release_gate
+
+    shoulder = np.tile([0.0, 100.0], (20, 1))
+    wrist = np.stack([np.zeros(20), 110.0 + np.abs(np.arange(20) - 10) * 5], axis=1)  # never above
+    gate, fallback = release_gate(wrist, shoulder)
+    assert fallback and gate[10] and not gate[0]
+    wrist[10, 1] = 80.0  # now above the shoulder once
+    gate, fallback = release_gate(wrist, shoulder)
+    assert not fallback and gate.sum() == 1
+
+
+def test_close_up_height_from_upper_body() -> None:
+    from bowlsense.geometry.body import estimate_height_px
+
+    s = load_settings()
+    seq = generate(SynthParams(fps=120, height_px=300.0)).sequence
+    no_legs = seq.model_copy(update={"frames": [
+        f.model_copy(update={"keypoints": {
+            k: (None if any(p in k for p in ("ankle", "knee", "heel", "toe")) else v)
+            for k, v in f.keypoints.items()}})
+        for f in seq.frames
+    ]})  # fmt: skip
+    est = estimate_height_px(no_legs, s.body)
+    assert est.method in ("torso", "arm") and abs(est.height_px - 300.0) / 300.0 < 0.25

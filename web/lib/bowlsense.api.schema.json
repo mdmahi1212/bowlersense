@@ -119,6 +119,21 @@
     "LocalSettings": {
       "$ref": "#/$defs/LocalSettings"
     },
+    "ManualElbowIn": {
+      "$ref": "#/$defs/ManualElbowIn"
+    },
+    "ManualElbowPoint": {
+      "$ref": "#/$defs/ManualElbowPoint"
+    },
+    "MetricChange": {
+      "$ref": "#/$defs/MetricChange"
+    },
+    "ModelInfo": {
+      "$ref": "#/$defs/ModelInfo"
+    },
+    "ModelsOut": {
+      "$ref": "#/$defs/ModelsOut"
+    },
     "PeopleTracks": {
       "$ref": "#/$defs/PeopleTracks"
     },
@@ -158,6 +173,12 @@
     "RiskComponent": {
       "$ref": "#/$defs/RiskComponent"
     },
+    "RunStats": {
+      "$ref": "#/$defs/RunStats"
+    },
+    "SessionComparison": {
+      "$ref": "#/$defs/SessionComparison"
+    },
     "SessionOut": {
       "$ref": "#/$defs/SessionOut"
     },
@@ -167,11 +188,17 @@
     "SessionResult": {
       "$ref": "#/$defs/SessionResult"
     },
+    "SessionSettingsIn": {
+      "$ref": "#/$defs/SessionSettingsIn"
+    },
     "SettingsOut": {
       "$ref": "#/$defs/SettingsOut"
     },
     "SpellLimit": {
       "$ref": "#/$defs/SpellLimit"
+    },
+    "StandardIn": {
+      "$ref": "#/$defs/StandardIn"
     },
     "TrackedPerson": {
       "$ref": "#/$defs/TrackedPerson"
@@ -1455,6 +1482,35 @@
             }
           ],
           "default": null
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/RuleResult"
+          },
+          "title": "Rules",
+          "type": "array"
+        },
+        "release_event": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReleaseEvent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "manual_elbow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ManualElbow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1486,7 +1542,10 @@
         "biomechanics",
         "biomech_curves",
         "speed_estimate_kmh",
-        "no_ball"
+        "no_ball",
+        "rules",
+        "release_event",
+        "manual_elbow"
       ],
       "title": "DeliveryMetrics",
       "type": "object"
@@ -2801,6 +2860,344 @@
       "title": "LocalSettings",
       "type": "object"
     },
+    "ManualElbow": {
+      "additionalProperties": false,
+      "description": "The elbow measured by hand (shoulder-elbow-wrist clicked on chosen frames). Extension =\nangle at the last (release) frame - the smallest angle up to it.",
+      "properties": {
+        "frames": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Frames",
+          "type": "array"
+        },
+        "angles_deg": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Angles Deg",
+          "type": "array"
+        },
+        "extension_deg": {
+          "title": "Extension Deg",
+          "type": "number"
+        },
+        "most_bent_frame": {
+          "title": "Most Bent Frame",
+          "type": "integer"
+        },
+        "release_frame": {
+          "title": "Release Frame",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "frames",
+        "angles_deg",
+        "extension_deg",
+        "most_bent_frame",
+        "release_frame"
+      ],
+      "title": "ManualElbow",
+      "type": "object"
+    },
+    "ManualElbowIn": {
+      "description": "At least two frames: from the arm passing horizontal up to release (the last one).",
+      "properties": {
+        "points": {
+          "items": {
+            "$ref": "#/$defs/ManualElbowPoint"
+          },
+          "maxItems": 40,
+          "minItems": 2,
+          "title": "Points",
+          "type": "array"
+        }
+      },
+      "required": [
+        "points"
+      ],
+      "title": "ManualElbowIn",
+      "type": "object"
+    },
+    "ManualElbowPoint": {
+      "description": "Shoulder, elbow and wrist clicked on one clip frame (video pixels).",
+      "properties": {
+        "frame": {
+          "minimum": 0,
+          "title": "Frame",
+          "type": "integer"
+        },
+        "shoulder": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Shoulder",
+          "type": "array"
+        },
+        "elbow": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Elbow",
+          "type": "array"
+        },
+        "wrist": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Wrist",
+          "type": "array"
+        }
+      },
+      "required": [
+        "frame",
+        "shoulder",
+        "elbow",
+        "wrist"
+      ],
+      "title": "ManualElbowPoint",
+      "type": "object"
+    },
+    "MetricChange": {
+      "description": "One metric in both sessions.",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "higher",
+            "lower",
+            "none"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "noise": {
+          "title": "Noise",
+          "type": "number"
+        },
+        "a": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "A"
+        },
+        "b": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "B"
+        },
+        "diff": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Diff"
+        },
+        "pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pct"
+        },
+        "status": {
+          "enum": [
+            "improved",
+            "declined",
+            "unchanged",
+            "changed",
+            "not_comparable"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "unit",
+        "direction",
+        "noise",
+        "a",
+        "b",
+        "diff",
+        "pct",
+        "status"
+      ],
+      "title": "MetricChange",
+      "type": "object"
+    },
+    "ModelInfo": {
+      "description": "One model file the system can use.",
+      "properties": {
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "present": {
+          "title": "Present",
+          "type": "boolean"
+        },
+        "size_mb": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Size Mb"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sha256"
+        },
+        "input_size": {
+          "title": "Input Size",
+          "type": "string"
+        },
+        "in_use": {
+          "title": "In Use",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "role",
+        "file",
+        "present",
+        "size_mb",
+        "sha256",
+        "input_size",
+        "in_use"
+      ],
+      "title": "ModelInfo",
+      "type": "object"
+    },
+    "ModelsOut": {
+      "description": "``GET /models``: what is installed, what runs, how fast it actually ran, and only the\naccuracy that was really measured (``evaluated`` false = not evaluated).",
+      "properties": {
+        "device": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "title": "Device",
+          "type": "object"
+        },
+        "accuracy_profile": {
+          "title": "Accuracy Profile",
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/ModelInfo"
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "recent_runs": {
+          "items": {
+            "$ref": "#/$defs/RunStats"
+          },
+          "title": "Recent Runs",
+          "type": "array"
+        },
+        "evaluated": {
+          "title": "Evaluated",
+          "type": "boolean"
+        },
+        "evaluation_note": {
+          "title": "Evaluation Note",
+          "type": "string"
+        },
+        "pose_benchmark": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pose Benchmark"
+        }
+      },
+      "required": [
+        "device",
+        "accuracy_profile",
+        "models",
+        "recent_runs",
+        "evaluated",
+        "evaluation_note",
+        "pose_benchmark"
+      ],
+      "title": "ModelsOut",
+      "type": "object"
+    },
     "NoBallResult": {
       "additionalProperties": false,
       "description": "Outcome of the front-foot check.",
@@ -3466,6 +3863,161 @@
       "title": "RegressionReport",
       "type": "object"
     },
+    "ReleaseEvent": {
+      "additionalProperties": false,
+      "description": "Where and how the release was found. ``reliability``: \"exact\" when the ball was seen\nleaving the hand or the user set the frame; otherwise \"estimated\" with a +-window.",
+      "properties": {
+        "frame": {
+          "title": "Frame",
+          "type": "integer"
+        },
+        "t": {
+          "title": "T",
+          "type": "number"
+        },
+        "method": {
+          "enum": [
+            "rules",
+            "model",
+            "user",
+            "ball"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "reliability": {
+          "enum": [
+            "exact",
+            "estimated"
+          ],
+          "title": "Reliability",
+          "type": "string"
+        },
+        "window_frames": {
+          "title": "Window Frames",
+          "type": "integer"
+        },
+        "confidence": {
+          "title": "Confidence",
+          "type": "number"
+        },
+        "arm": {
+          "enum": [
+            "right",
+            "left"
+          ],
+          "title": "Arm",
+          "type": "string"
+        },
+        "wrist": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Wrist"
+        },
+        "elbow": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Elbow"
+        },
+        "shoulder": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shoulder"
+        },
+        "ball": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ball"
+        },
+        "joint_source": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Joint Source",
+          "type": "object"
+        }
+      },
+      "required": [
+        "frame",
+        "t",
+        "method",
+        "reliability",
+        "window_frames",
+        "confidence",
+        "arm",
+        "wrist",
+        "elbow",
+        "shoulder",
+        "ball",
+        "joint_source"
+      ],
+      "title": "ReleaseEvent",
+      "type": "object"
+    },
     "ReleaseIn": {
       "description": "The release frame (within the delivery's clip) chosen by the user.",
       "properties": {
@@ -3518,6 +4070,176 @@
       "title": "RiskComponent",
       "type": "object"
     },
+    "RuleResult": {
+      "additionalProperties": false,
+      "description": "One bowling rule checked on one delivery (or a session): the outcome and the evidence\nbehind it. ``reliability``: verified (calibrated / trustworthy measurement), estimated\n(uncalibrated or 2D approximation) or unavailable (the footage can't show it).",
+      "properties": {
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "law": {
+          "title": "Law",
+          "type": "string"
+        },
+        "rule_version": {
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "LEGAL",
+            "ILLEGAL",
+            "POSSIBLE_VIOLATION",
+            "INCONCLUSIVE",
+            "NOT_DETECTABLE"
+          ],
+          "title": "Result",
+          "type": "string"
+        },
+        "measurement": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Measurement"
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Threshold"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "confidence": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "reliability": {
+          "enum": [
+            "verified",
+            "estimated",
+            "unavailable"
+          ],
+          "title": "Reliability",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "frames": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Frames",
+          "type": "array"
+        },
+        "timestamps_s": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Timestamps S",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rule_id",
+        "name",
+        "law",
+        "rule_version",
+        "result",
+        "measurement",
+        "threshold",
+        "unit",
+        "confidence",
+        "reliability",
+        "reason",
+        "evidence",
+        "frames",
+        "timestamps_s"
+      ],
+      "title": "RuleResult",
+      "type": "object"
+    },
+    "RunStats": {
+      "description": "Measured cost of one finished analysis.",
+      "properties": {
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "frames": {
+          "title": "Frames",
+          "type": "integer"
+        },
+        "real_fps": {
+          "title": "Real Fps",
+          "type": "number"
+        },
+        "total_s": {
+          "title": "Total S",
+          "type": "number"
+        },
+        "stages_s": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Stages S",
+          "type": "object"
+        },
+        "models_used": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Models Used",
+          "type": "object"
+        }
+      },
+      "required": [
+        "session_id",
+        "name",
+        "frames",
+        "real_fps",
+        "total_s",
+        "stages_s",
+        "models_used"
+      ],
+      "title": "RunStats",
+      "type": "object"
+    },
     "ScoreItem": {
       "description": "A single headline score (e.g. a task that isn't a fixed-label classification).",
       "properties": {
@@ -3560,6 +4282,75 @@
         "note"
       ],
       "title": "ScoreItem",
+      "type": "object"
+    },
+    "SessionComparison": {
+      "description": "``GET /compare``: B against A (A = the earlier session or the standard).",
+      "properties": {
+        "a_id": {
+          "title": "A Id",
+          "type": "string"
+        },
+        "b_id": {
+          "title": "B Id",
+          "type": "string"
+        },
+        "a_is_standard": {
+          "title": "A Is Standard",
+          "type": "boolean"
+        },
+        "metrics": {
+          "items": {
+            "$ref": "#/$defs/MetricChange"
+          },
+          "title": "Metrics",
+          "type": "array"
+        },
+        "improved": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Improved",
+          "type": "array"
+        },
+        "declined": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Declined",
+          "type": "array"
+        },
+        "unchanged": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unchanged",
+          "type": "array"
+        },
+        "not_comparable": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Not Comparable",
+          "type": "array"
+        },
+        "coach_review": {
+          "title": "Coach Review",
+          "type": "string"
+        }
+      },
+      "required": [
+        "a_id",
+        "b_id",
+        "a_is_standard",
+        "metrics",
+        "improved",
+        "declined",
+        "unchanged",
+        "not_comparable",
+        "coach_review"
+      ],
+      "title": "SessionComparison",
       "type": "object"
     },
     "SessionOut": {
@@ -3811,6 +4602,58 @@
           "title": "Quality Warnings",
           "type": "array"
         },
+        "session_rules": {
+          "items": {
+            "$ref": "#/$defs/RuleResult"
+          },
+          "title": "Session Rules",
+          "type": "array"
+        },
+        "bowling_arm_method": {
+          "default": "unknown",
+          "title": "Bowling Arm Method",
+          "type": "string"
+        },
+        "bowling_arm_confident": {
+          "default": true,
+          "title": "Bowling Arm Confident",
+          "type": "boolean"
+        },
+        "view_source": {
+          "default": "estimated",
+          "title": "View Source",
+          "type": "string"
+        },
+        "quality": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoQuality"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stage_timings_s": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Stage Timings S",
+          "type": "object"
+        },
+        "frames_analysed": {
+          "default": 0,
+          "title": "Frames Analysed",
+          "type": "integer"
+        },
+        "models_used": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Models Used",
+          "type": "object"
+        },
         "artifacts": {
           "additionalProperties": {
             "type": "string"
@@ -3928,6 +4771,14 @@
         "similar_pros",
         "coach_report",
         "quality_warnings",
+        "session_rules",
+        "bowling_arm_method",
+        "bowling_arm_confident",
+        "view_source",
+        "quality",
+        "stage_timings_s",
+        "frames_analysed",
+        "models_used",
         "artifacts",
         "fps",
         "width",
@@ -3946,6 +4797,50 @@
       ],
       "title": "SessionResult",
       "type": "object"
+    },
+    "SessionSettingsIn": {
+      "description": "Correct the camera view and/or bowling arm of a session (re-analysed from the saved\nskeleton). ``None`` = detect automatically.",
+      "properties": {
+        "camera_view": {
+          "anyOf": [
+            {
+              "enum": [
+                "side",
+                "front",
+                "behind"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Camera View"
+        },
+        "bowling_arm": {
+          "anyOf": [
+            {
+              "enum": [
+                "right",
+                "left"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bowling Arm"
+        }
+      },
+      "title": "SessionSettingsIn",
+      "type": "object",
+      "required": [
+        "camera_view",
+        "bowling_arm"
+      ]
     },
     "SettingsOut": {
       "description": "Local settings plus read-only facts for the settings page.",
@@ -4002,6 +4897,27 @@
       "title": "SpellLimit",
       "type": "object"
     },
+    "StandardIn": {
+      "description": "Mark a session as a standard (a coach reference or an athlete's best session).",
+      "properties": {
+        "standard": {
+          "title": "Standard",
+          "type": "boolean"
+        },
+        "label": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "standard",
+        "label"
+      ],
+      "title": "StandardIn",
+      "type": "object"
+    },
     "TrackedPerson": {
       "additionalProperties": false,
       "description": "One person the tracker followed: their box (x1, y1, x2, y2) in each frame seen.",
@@ -4047,6 +4963,66 @@
         "boxes"
       ],
       "title": "TrackedPerson",
+      "type": "object"
+    },
+    "VideoQuality": {
+      "additionalProperties": false,
+      "description": "Measured recording quality (0-100) and what it is made of (each component 0-100).",
+      "properties": {
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "width": {
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "title": "Height",
+          "type": "integer"
+        },
+        "real_fps": {
+          "title": "Real Fps",
+          "type": "number"
+        },
+        "blur_variance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blur Variance"
+        },
+        "bowler_tracked_frac": {
+          "title": "Bowler Tracked Frac",
+          "type": "number"
+        },
+        "joint_visibility": {
+          "title": "Joint Visibility",
+          "type": "number"
+        },
+        "components": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Components",
+          "type": "object"
+        }
+      },
+      "required": [
+        "score",
+        "width",
+        "height",
+        "real_fps",
+        "blur_variance",
+        "bowler_tracked_frac",
+        "joint_visibility",
+        "components"
+      ],
+      "title": "VideoQuality",
       "type": "object"
     },
     "WorkloadOut": {

@@ -391,6 +391,69 @@ class NoBallResult(_Model):
     note: str
 
 
+class VideoQuality(_Model):
+    """Measured recording quality (0-100) and what it is made of (each component 0-100)."""
+
+    score: float
+    width: int
+    height: int
+    real_fps: float
+    blur_variance: float | None  # Laplacian variance; low = blurry
+    bowler_tracked_frac: float  # frames with the bowler's skeleton
+    joint_visibility: float  # mean confidence of the key joints
+    components: dict[str, float]
+
+
+class ReleaseEvent(_Model):
+    """Where and how the release was found. ``reliability``: "exact" when the ball was seen
+    leaving the hand or the user set the frame; otherwise "estimated" with a +-window."""
+
+    frame: int  # video frame
+    t: float  # seconds (real time)
+    method: Literal["rules", "model", "user", "ball"]
+    reliability: Literal["exact", "estimated"]
+    window_frames: int  # +- uncertainty in frames (0 when exact)
+    confidence: float  # phase-detection confidence 0-1
+    arm: Literal["right", "left"]
+    wrist: tuple[float, float] | None
+    elbow: tuple[float, float] | None
+    shoulder: tuple[float, float] | None
+    ball: tuple[float, float] | None  # ball position at release, if detected
+    joint_source: dict[str, str] = Field(default_factory=dict)  # joint -> detected/interpolated
+
+
+class ManualElbow(_Model):
+    """The elbow measured by hand (shoulder-elbow-wrist clicked on chosen frames). Extension =
+    angle at the last (release) frame - the smallest angle up to it."""
+
+    frames: list[int]  # clip frames, ascending
+    angles_deg: list[float]
+    extension_deg: float
+    most_bent_frame: int
+    release_frame: int
+
+
+class RuleResult(_Model):
+    """One bowling rule checked on one delivery (or a session): the outcome and the evidence
+    behind it. ``reliability``: verified (calibrated / trustworthy measurement), estimated
+    (uncalibrated or 2D approximation) or unavailable (the footage can't show it)."""
+
+    rule_id: str
+    name: str
+    law: str
+    rule_version: str
+    result: Literal["LEGAL", "ILLEGAL", "POSSIBLE_VIOLATION", "INCONCLUSIVE", "NOT_DETECTABLE"]
+    measurement: float | None
+    threshold: float | None
+    unit: str
+    confidence: Literal["low", "medium", "high"]
+    reliability: Literal["verified", "estimated", "unavailable"]
+    reason: str
+    evidence: list[str] = Field(default_factory=list)
+    frames: list[int] = Field(default_factory=list)  # video frames
+    timestamps_s: list[float] = Field(default_factory=list)
+
+
 class DeliveryMetrics(_Model):
     """Everything measured for one delivery.
 
@@ -428,6 +491,9 @@ class DeliveryMetrics(_Model):
     biomech_curves: list[AngleSeries] = Field(default_factory=list)  # angles + *_velocity
     speed_estimate_kmh: float | None = None  # rough, uncalibrated (assumed body height)
     no_ball: NoBallResult | None = None  # auto-detected crease check at FFC
+    rules: list[RuleResult] = Field(default_factory=list)  # bowling-rules engine outcomes
+    release_event: ReleaseEvent | None = None
+    manual_elbow: ManualElbow | None = None  # hand-measured elbow; overrides the automatic one
 
 
 class FatigueInput(_Model):
@@ -490,6 +556,14 @@ class SessionResult(_Model):
     similar_pros: list[tuple[str, float]]
     coach_report: str
     quality_warnings: list[str]
+    session_rules: list[RuleResult] = Field(default_factory=list)  # rules across deliveries
+    bowling_arm_method: str = "unknown"  # profile / elbow_at_release / wrist_speed / ...
+    bowling_arm_confident: bool = True  # False: a best guess for the user to confirm
+    view_source: str = "estimated"  # "user" when the camera view was set by the user
+    quality: VideoQuality | None = None  # measured recording quality
+    stage_timings_s: dict[str, float] = Field(default_factory=dict)  # measured run time
+    frames_analysed: int = 0  # video frames run through pose estimation
+    models_used: dict[str, str] = Field(default_factory=dict)  # role -> model file
     artifacts: dict[str, str]
     fps: float = Field(gt=0)
     width: int = Field(gt=0)

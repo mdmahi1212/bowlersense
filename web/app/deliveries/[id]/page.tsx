@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { use, useCallback, useMemo, useState } from "react";
 import { AngleChart } from "@/components/AngleChart";
+import { ManualElbowPanel } from "@/components/ManualElbowPanel";
+import { RulesTable } from "@/components/RulesTable";
 import { CoachChat } from "@/components/CoachChat";
 import { BodyRiskMap } from "@/components/BodyRiskMap";
 import { FaultList } from "@/components/FaultList";
@@ -29,7 +31,7 @@ import { type Arm, frameAngles, frameIndex } from "@/lib/pose";
 import type { Annotation, DeliveryOut, PoseSequence, ReferenceAction } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
 import { PageHead } from "@/components/ui/PageHead";
-import { cleanName, cn, fmt } from "@/lib/utils";
+import { cleanName, cn, extensionOf, fmt } from "@/lib/utils";
 
 type Tab =
   | "Legality"
@@ -434,7 +436,7 @@ function Workspace({
             />
           </div>
           <dl className="divide-y divide-border border-y border-border text-sm">
-            <Kv k="Elbow straightening" v={fmt(d.legality.elbow_extension_deg, 1, "°")} />
+            <Kv k="Elbow straightening" v={fmt(extensionOf(d.legality), 1, "°")} />
             <Kv k="Release height" v={fmt(d.release_height_pct, 0, "% of height")} />
             <Kv k="Arm speed" v={fmt(bm.get("arm_angular_velocity"), 0, "°/s")} />
             <Kv
@@ -536,7 +538,7 @@ function Workspace({
                 <dl className="divide-y divide-border border-y border-border text-sm">
                   <Kv k="Elbow at release" v={fmt(d.legality.release_elbow_deg, 0, "°")} />
                   <Kv k="Most bent before release" v={fmt(d.legality.most_bent_deg, 0, "°")} />
-                  <Kv k="Measured straightening" v={fmt(d.legality.elbow_extension_deg, 1, "°")} />
+                  <Kv k="Measured straightening" v={fmt(extensionOf(d.legality), 1, "°")} />
                   <Kv
                     k="Front-foot no-ball"
                     v={
@@ -567,6 +569,41 @@ function Workspace({
                   {d.legality.note.split(" Unverified:")[0]}
                   {d.no_ball ? ` No-ball: ${d.no_ball.note}` : ""}
                 </p>
+                {d.release_event && (
+                  <p className="text-xs text-muted" data-testid="release-event">
+                    Release frame {d.release_event.frame} ({d.release_event.t.toFixed(3)} s) found
+                    by{" "}
+                    {
+                      {
+                        rules: "the motion rules",
+                        model: "the learned model",
+                        user: "you",
+                        ball: "the ball leaving the hand",
+                      }[d.release_event.method]
+                    }
+                    :{" "}
+                    {d.release_event.reliability === "exact"
+                      ? "exact"
+                      : `estimated, ±${d.release_event.window_frames} frames`}
+                    .
+                    {Object.keys(d.release_event.joint_source).length > 0 &&
+                      " Arm joints at release: " +
+                        Object.entries(d.release_event.joint_source)
+                          .map(([k, v]) => `${k} ${v}`)
+                          .join(", ") +
+                        "."}
+                  </p>
+                )}
+                <div>
+                  <p className="kicker mb-2">All bowling rules</p>
+                  <RulesTable rules={d.rules} onJump={jump} clipStart={d.clip_start} />
+                </div>
+                <ManualElbowPanel
+                  deliveryId={out.delivery_id}
+                  delivery={d}
+                  marks={notes}
+                  onSaved={reload}
+                />
               </div>
               {curve("bowling_elbow") && (
                 <AngleChart

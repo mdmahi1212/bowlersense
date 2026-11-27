@@ -640,3 +640,90 @@ def test_delivery_has_no_ball_and_speed_fields(done: Env) -> None:
     d = done.client.get(f"/deliveries/{did}").json()["delivery"]
     assert "speed_estimate_kmh" in d
     assert d["no_ball"] is None or d["no_ball"]["status"] in ("legal", "no_ball", "not_found")
+
+
+def test_result_has_rules_quality_release_event_and_arm_confidence(done: Env) -> None:
+    res = done.client.get(f"/sessions/{_sid(done)}").json()["result"]
+    d = res["deliveries"][0]
+    ids = {r["rule_id"] for r in d["rules"]}
+    assert {"THROWING", "FRONT_FOOT_NO_BALL", "BACK_FOOT_NO_BALL"} <= ids
+    assert all(r["result"] in ("LEGAL", "ILLEGAL", "POSSIBLE_VIOLATION", "INCONCLUSIVE",
+                               "NOT_DETECTABLE") for r in d["rules"])  # fmt: skip
+    assert res["session_rules"][0]["rule_id"] == "SHORT_PITCHED"
+    q = res["quality"]
+    assert 0 <= q["score"] <= 100 and set(q["components"]) == {
+        "resolution", "frame_rate", "sharpness", "tracking"}  # fmt: skip
+    ev = d["release_event"]
+    assert ev["frame"] == d["clip_start"] + d["phases"]["release"]
+    assert ev["reliability"] in ("exact", "estimated") and ev["wrist"] is not None
+    assert isinstance(res["bowling_arm_confident"], bool) and res["bowling_arm_method"]
+
+
+def test_session_settings_override_reanalyses(done: Env) -> None:
+    sid = _sid(done)
+    r = done.client.post(f"/sessions/{sid}/settings",
+                         json={"camera_view": "side", "bowling_arm": "left"})  # fmt: skip
+    assert r.status_code == 200, r.text
+    opts = r.json()["session"]["options"]
+    assert opts["camera_view"] == "side" and opts["bowling_arm"] == "left" and opts["reuse_pose"]
+    assert done.worker.run_once() is True
+    res = done.client.get(f"/sessions/{sid}").json()["result"]
+    assert res["bowling_arm"] == "left" and res["view_source"] == "user"
+    assert res["bowling_arm_method"] == "profile" and res["bowling_arm_confident"]
+    bad = done.client.post(f"/sessions/{sid}/settings", json={"camera_view": "diagonal"})
+    assert bad.status_code == 422
+    # put it back for the other tests sharing this session
+    done.client.post(f"/sessions/{sid}/settings", json={"camera_view": None, "bowling_arm": None})
+    assert done.worker.run_once() is True
+
+
+def test_manual_elbow_roundtrip(done: Env) -> None:
+    did = done.client.get(f"/sessions/{_sid(done)}").json()["delivery_ids"][0]
+    pts = [
+        {"frame": 10, "shoulder": [0, 0], "elbow": [0, 100], "wrist": [60, 180]},  # bent
+        {"frame": 20, "shoulder": [0, 0], "elbow": [0, 100], "wrist": [0, 200]},  # straight
+    ]
+    r = done.client.put(f"/deliveries/{did}/manual-elbow", json={"points": pts})
+    assert r.status_code == 200, r.text
+    d = r.json()["delivery"]
+    assert d["manual_elbow"]["release_frame"] == 20 and d["manual_elbow"]["extension_deg"] > 30
+    throw = next(x for x in d["rules"] if x["rule_id"] == "THROWING")
+    assert throw["result"] == "ILLEGAL" and "by hand" in throw["reason"]
+    assert (
+        done.client.put(f"/deliveries/{did}/manual-elbow", json={"points": pts[:1]}).status_code
+        == 422
+    )
+    cleared = done.client.delete(f"/deliveries/{did}/manual-elbow").json()["delivery"]
+    assert cleared["manual_elbow"] is None
+
+
+def test_models_page_reports_only_measured_facts(done: Env) -> None:
+    body = done.client.get("/models").json()
+    assert body["models"] and all("present" in m and "input_size" in m for m in body["models"])
+    run = next(r for r in body["recent_runs"] if r["session_id"] == _sid(done))
+    assert run["frames"] > 0 and run["total_s"] > 0 and run["stages_s"]
+    assert run["models_used"]["pose"]
+    if not body["evaluated"]:
+        assert "Not evaluated" in body["evaluation_note"]
+
+
+def test_compare_sessions_and_standard(done: Env) -> None:
+    sid = _sid(done)
+    r = done.client.post(f"/sessions/{sid}/standard", json={"standard": True, "label": "Best"})
+    assert r.json()["session"]["options"]["standard"] is True
+    cmp = done.client.get("/compare", params={"a": sid, "b": sid}).json()
+    assert cmp["a_is_standard"] and cmp["metrics"] and not cmp["improved"]
+    assert "Compared with the standard" in cmp["coach_review"]
+    done.client.post(f"/sessions/{sid}/standard", json={"standard": False})
+    assert done.client.get("/compare", params={"a": sid, "b": "nope"}).status_code == 404
+
+
+def test_cancel_an_analysis(env: Env, clip: tuple[bytes, bytes]) -> None:
+    sid = env.upload(clip)["session"]["id"]  # type: ignore[index]
+    r = env.client.post(f"/sessions/{sid}/cancel")
+    assert r.status_code == 200 and r.json()["session"]["options"]["cancel_requested"] is True
+    assert env.worker.run_once() is True  # claims it, sees the request, stops
+    s = env.client.get(f"/sessions/{sid}").json()["session"]
+    assert s["status"] == "failed" and "Cancelled" in s["error"]
+    assert "cancel_requested" not in s["options"]
+    assert env.client.post(f"/sessions/{sid}/cancel").status_code == 409  # nothing to cancel

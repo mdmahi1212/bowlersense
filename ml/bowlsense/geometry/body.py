@@ -30,7 +30,7 @@ class HeightEstimate(BaseModel):
     height_px: float
     frames_used: list[int]
     window: tuple[int, int]
-    method: Literal["run-up", "segments"] = "run-up"
+    method: Literal["run-up", "segments", "torso", "arm"] = "run-up"
 
 
 class BowlingArmResult(BaseModel):
@@ -187,6 +187,40 @@ def has_runup(seq: PoseSequence, settings: BodySettings, release: int | None = N
 SEGMENTS = (("ankle", "knee"), ("knee", "hip"), ("hip", "shoulder"))
 
 
+TORSO_FRAC = 0.30  # hip centre to shoulder centre, as a fraction of standing height
+ARM_FRAC = 0.336  # upper arm + forearm (shoulder-elbow-wrist), as a fraction of height
+
+
+def height_from_upper_body(seq: PoseSequence, settings: BodySettings) -> HeightEstimate:
+    """Height for close-ups with the legs out of frame: from the torso (hip centre to
+    shoulder centre ~30% of height), else from the arm (shoulder-elbow-wrist ~33.6%). The
+    clip's 90th percentile is used (least foreshortened). Less precise than the full body."""
+    torso, arm = [], []
+    for f in seq.frames:
+        k = f.keypoints
+        sh = [k[n] for n in ("l_shoulder", "r_shoulder") if k.get(n) is not None]
+        hp = [k[n] for n in ("l_hip", "r_hip") if k.get(n) is not None]
+        if len(sh) == 2 and len(hp) == 2:
+            sx, sy = (sh[0].x + sh[1].x) / 2, (sh[0].y + sh[1].y) / 2  # type: ignore[union-attr]
+            hx, hy = (hp[0].x + hp[1].x) / 2, (hp[0].y + hp[1].y) / 2  # type: ignore[union-attr]
+            torso.append(float(np.hypot(sx - hx, sy - hy)))
+        for side in ("l", "r"):
+            a, b, c = (k.get(f"{side}_{j}") for j in ("shoulder", "elbow", "wrist"))
+            if a is not None and b is not None and c is not None:
+                arm.append(float(np.hypot(a.x - b.x, a.y - b.y) + np.hypot(b.x - c.x, b.y - c.y)))
+    if len(torso) >= 3:
+        h, method = float(np.percentile(torso, 90)) / TORSO_FRAC, "torso"
+    elif len(arm) >= 3:
+        h, method = float(np.percentile(arm, 90)) / ARM_FRAC, "arm"
+    else:
+        raise PoseQualityError(
+            "Neither the bowler's body nor the bowling arm is visible for long enough to "
+            "measure body size. Keep the bowler in frame."
+        )
+    return HeightEstimate(height_px=h, frames_used=[], window=(0, len(seq.frames)),
+                          method=method)  # fmt: skip
+
+
 def height_from_segments(seq: PoseSequence, settings: BodySettings) -> HeightEstimate:
     """Height from body-segment lengths (shank + thigh + trunk + shoulder-to-nose), which
     don't depend on posture, for clips without a run-up. Per frame the longer side of each
@@ -213,11 +247,8 @@ def height_from_segments(seq: PoseSequence, settings: BodySettings) -> HeightEst
             continue
         total += min(np.hypot(nose.x - p.x, nose.y - p.y) for p in sh)  # type: ignore[union-attr]
         totals.append(total)
-    if len(totals) < 3:
-        raise PoseQualityError(
-            "The bowler's legs, hips, shoulders and head are never visible together, so body "
-            "height can't be measured. Keep the bowler's full body in frame."
-        )
+    if len(totals) < 3:  # legs out of frame (close-ups): fall back to the upper body
+        return height_from_upper_body(seq, settings)
     height = float(np.percentile(totals, 90)) / settings.segment_sum_frac
     return HeightEstimate(height_px=height, frames_used=[], window=(0, len(seq.frames)),
                           method="segments")  # fmt: skip

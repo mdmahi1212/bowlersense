@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -42,7 +43,13 @@ from bowlsense.geometry.body import (
     runup_window,
 )
 from bowlsense.geometry.pitch import PitchCalibration
-from bowlsense.io.quality import check_pose, check_video, estimate_view
+from bowlsense.io.quality import (
+    check_pose,
+    check_video,
+    estimate_view,
+    sharpness,
+    video_quality,
+)
 from bowlsense.io.slowmo import SlowMotion, estimate_slowmo, retime
 from bowlsense.io.video import VideoInfo, iter_frames, probe_video, read_frame
 from bowlsense.phases.ball_release import refine_release_with_ball
@@ -52,6 +59,7 @@ from bowlsense.phases.seqclf import load_classifier
 from bowlsense.pose.base import load_backend
 from bowlsense.pose.smoothing import clean_sequence
 from bowlsense.render.clipping import ClipWindow, clip_windows, find_releases, sub_sequence
+from bowlsense.rules import with_rules
 from bowlsense.schemas import (
     KEYPOINT_NAMES,
     AlignmentResult,
@@ -67,6 +75,7 @@ from bowlsense.schemas import (
     NoBallResult,
     PeopleTracks,
     PoseSequence,
+    ReleaseEvent,
     SessionResult,
     TrackedPerson,
     View,
@@ -89,6 +98,9 @@ class FrontEndResult(BaseModel):
     backend: str
     video_fps: float = 0.0  # the file's own (playback) frame rate
     slow_motion: SlowMotion = SlowMotion(factor=1.0, source="none")
+    arm_method: str = "unknown"  # how the bowling arm was decided
+    arm_confident: bool = True  # False: a best guess the user should confirm
+    view_source: str = "estimated"  # "user" when set on upload / in the session settings
 
 
 def _visible_frames(seq: PoseSequence) -> int:
@@ -246,6 +258,7 @@ def extract_pose(
             + (" The factor is estimated, so speeds are approximate." if how == "detected" else ""),
         )
     cleaned = clean_sequence(seq, settings.pose)
+    arm_switched = False
     arm_result = choose_bowling_arm(cleaned, settings, bowling_arm)
     arm = arm_result.arm
     cleaned = cleaned.model_copy(update={"bowling_arm": arm})
@@ -260,6 +273,13 @@ def extract_pose(
         log.info("bowling arm switched to %s: the %s wrist never rose above the shoulder",
                  other, arm)  # fmt: skip
         arm, cleaned = other, flipped
+        arm_switched = True
+    arm_confident = arm_is_confident(cleaned, arm_result, settings) and not arm_switched
+    if not arm_confident:
+        warnings.append(
+            f"The bowling arm ({arm}-arm) is a best guess ({arm_result.method.replace('_', ' ')}"
+            "): check it under 'Camera view & bowling arm' and re-analyse if it's wrong."
+        )
     window = runup_window(cleaned, settings.body, release=first_release)
     view = camera_view or estimate_view(cleaned, window, settings.video)
     warnings += check_pose(seq, _visible_frames(seq), settings.video)
@@ -285,7 +305,42 @@ def extract_pose(
         backend=used_backend,
         video_fps=file_fps,
         slow_motion=slowmo,
+        arm_method="profile" if bowling_arm else arm_result.method,
+        arm_confident=arm_confident,
+        view_source="user" if camera_view else "estimated",
     )
+
+
+def models_used(settings: Settings, backend: str) -> dict[str, str]:
+    """The model files this run actually used (role -> file), for the Models page."""
+    pose = (
+        settings.pose.rtm_model
+        if backend == "rtm"
+        else settings.pose.mediapipe_model if backend == "mediapipe" else "imported keypoints"
+    )
+    used = {"pose": pose, "person_detector": settings.detect.yolo_model,
+            "ball_detector": settings.detect.yolo_model}  # fmt: skip
+    if settings.phases.use_model:
+        used["release_model"] = settings.phases.model_file
+    if settings.pose.lift_3d:
+        used["lift_3d"] = settings.pose.lift_model
+    return used
+
+
+def arm_is_confident(seq: PoseSequence, arm: BowlingArmResult, settings: Settings) -> bool:
+    """Whether the detected bowling arm is clear-cut: from the profile/user, a clear elbow
+    height difference at release, or one wrist clearly faster than the other."""
+    if arm.method == "profile":
+        return True
+    if arm.method == "elbow_at_release" and arm.elbow_margin_px is not None:
+        try:
+            height = estimate_height_px(seq, settings.body).height_px
+        except BowlSenseError:
+            return False
+        return arm.elbow_margin_px >= settings.body.arm_confident_elbow_frac * height
+    if arm.method == "wrist_speed":
+        return arm.ratio >= settings.body.arm_confident_speed_ratio
+    return False
 
 
 def classify_delivery_type(
@@ -552,6 +607,7 @@ def delivery_metrics(
         biomech_curves=(
             biomech_curves(clip, settings.pose.savgol_window_s) if settings is not None else []
         ),
+        release_event=release_event(analysis, clip, window, settings),
         speed_estimate_kmh=(
             rough_speed_kmh(
                 analysis.ball_track.points,
@@ -582,6 +638,62 @@ def cut_off_warnings(metrics: Sequence[DeliveryMetrics], fps: float) -> list[str
                 "the release, so the follow-through can't be measured and the release frame may "
                 "be off. Keep filming for a second after the ball is bowled."
             )
+    return out
+
+
+def release_event(
+    analysis: DeliveryAnalysis, clip: PoseSequence, window: ClipWindow, settings: Settings | None
+) -> ReleaseEvent:
+    """The release with its evidence: joint positions, the ball if seen, method, and an
+    honest +-window when it is an estimate rather than seen in the footage."""
+    rel = analysis.phases.release
+    f = clip.frames[min(max(rel, 0), len(clip.frames) - 1)] if clip.frames else None
+
+    def at(part: str) -> tuple[float, float] | None:
+        kp = f.keypoints.get(joint(clip.bowling_arm, "bowling", part)) if f else None
+        return None if kp is None else (round(kp.x, 1), round(kp.y, 1))
+
+    absolute = window.start + rel
+    ball = None
+    if analysis.ball_track is not None:
+        ball = next(((round(x, 1), round(y, 1)) for fr, x, y, _ in analysis.ball_track.points
+                     if fr == absolute), None)  # fmt: skip
+    exact = analysis.release_source in ("ball", "user")
+    est_window = 0
+    if not exact:
+        secs = settings.phases.release_estimate_window_s if settings else 0.03
+        est_window = max(1, round(secs * clip.fps))
+    return ReleaseEvent(
+        frame=absolute, t=round(absolute / clip.fps, 4) if clip.fps else 0.0,
+        method=analysis.release_source, reliability="exact" if exact else "estimated",
+        window_frames=est_window, confidence=float(analysis.phases.confidence),
+        arm=clip.bowling_arm, wrist=at("wrist"), elbow=at("elbow"), shoulder=at("shoulder"),
+        ball=ball,
+    )  # fmt: skip
+
+
+def mark_provenance(
+    metrics: list[DeliveryMetrics], raw: PoseSequence, min_conf: float
+) -> list[DeliveryMetrics]:
+    """Label each bowling-arm joint at release as "detected" (the pose model saw it with
+    confidence >= ``min_conf`` in the raw, unsmoothed pose) or "interpolated" (filled from
+    neighbouring frames). A release with interpolated joints is an estimate."""
+    by = {f.frame_idx: f for f in raw.frames}
+    out = []
+    for m in metrics:
+        ev = m.release_event
+        if ev is None:
+            out.append(m)
+            continue
+        f = by.get(ev.frame)
+        src = {}
+        for part in ("shoulder", "elbow", "wrist"):
+            kp = f.keypoints.get(joint(raw.bowling_arm, "bowling", part)) if f else None
+            src[part] = "detected" if kp is not None and kp.conf >= min_conf else "interpolated"
+        upd: dict[str, object] = {"joint_source": src}
+        if "interpolated" in src.values() and ev.reliability == "exact" and ev.method == "ball":
+            upd["reliability"] = "estimated"
+        out.append(m.model_copy(update={"release_event": ev.model_copy(update=upd)}))
     return out
 
 
@@ -633,7 +745,15 @@ def run_pipeline(
 
     opts = options or PipelineOptions()
 
+    timings: dict[str, float] = {}  # seconds spent in each stage (measured)
+    clock: dict[str, float | str] = {"stage": "", "t0": time.perf_counter()}
+
     def report(pct: float, stage: str) -> None:
+        now = time.perf_counter()
+        if clock["stage"]:
+            name = str(clock["stage"])
+            timings[name] = round(timings.get(name, 0.0) + now - float(clock["t0"]), 3)
+        clock["stage"], clock["t0"] = stage, now
         log.info("pipeline %3.0f%% %s", pct, stage)
         if progress is not None:
             progress(pct, stage)
@@ -710,6 +830,7 @@ def run_pipeline(
         if opts.workload_history is not None
         else WorkloadResult(balls_this_session=n, note="No bowler profile: workload not tracked.")
     )
+    metrics = mark_provenance(metrics, front.sequence, settings.pose.min_conf)
     result = SessionResult(
         session_id=session_id,
         deliveries=metrics,
@@ -726,6 +847,15 @@ def run_pipeline(
         frame_count=front.video.frame_count,
         view=seq.view,
         bowling_arm=seq.bowling_arm,
+        quality=video_quality(
+            front.video, front.video.fps, front.sequence, sharpness(video), settings.video
+        ),
+        stage_timings_s=dict(timings),
+        frames_analysed=len(front.sequence.frames),
+        models_used=models_used(settings, front.backend),
+        bowling_arm_method=front.arm_method,
+        bowling_arm_confident=front.arm_confident,
+        view_source=front.view_source,
         pose_backend=front.backend,
         bowler_track_id=front.bowler_track_id,
         video_fps=front.video_fps or front.video.fps,
@@ -735,6 +865,8 @@ def run_pipeline(
         coach_source=coach.source,
         coach_note=coach.note,
     )
+    result = with_rules(result, settings.rules)
+
     (out_dir / "result.json").write_text(result.model_dump_json(indent=1), encoding="utf-8")
     report(100, "done")
     return result
@@ -793,6 +925,6 @@ def reanalyse_delivery(
     )  # fmt: skip
     deliveries = list(result.deliveries)
     deliveries[index] = new
-    updated = result.model_copy(update={"deliveries": deliveries})
+    updated = with_rules(result.model_copy(update={"deliveries": deliveries}), settings.rules)
     (out_dir / "result.json").write_text(updated.model_dump_json(indent=1), encoding="utf-8")
     return updated

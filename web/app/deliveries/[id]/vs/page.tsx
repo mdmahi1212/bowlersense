@@ -3,31 +3,13 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, use, useMemo } from "react";
-import { type Side, SyncCompare } from "@/components/studio/SyncCompare";
+import { SyncCompare } from "@/components/studio/SyncCompare";
+import { loadSide } from "@/lib/side";
 import { PageHead } from "@/components/ui/PageHead";
 import { ErrorBox, Loading } from "@/components/ui/States";
-import { api, fileUrl } from "@/lib/api";
-import { frameIndex } from "@/lib/pose";
-import type { PoseSequence } from "@/lib/types";
+import { api } from "@/lib/api";
 import { useAsync } from "@/lib/useAsync";
 import { cleanName } from "@/lib/utils";
-
-async function loadSide(id: string): Promise<Side> {
-  const out = await api.delivery(id);
-  const [pose, session] = await Promise.all([
-    fetch(fileUrl(out.pose)).then((r) =>
-      r.ok
-        ? (r.json() as Promise<PoseSequence>)
-        : Promise.reject(new Error(`skeleton ${r.status}`)),
-    ),
-    api.session(out.session_id),
-  ]);
-  return {
-    out,
-    frames: frameIndex(pose),
-    label: `${cleanName(session.session.original_name)} · ball ${out.delivery.delivery_idx + 1}`,
-  };
-}
 
 export default function VsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);

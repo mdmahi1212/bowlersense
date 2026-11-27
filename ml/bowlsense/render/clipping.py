@@ -12,6 +12,7 @@ from bowlsense.errors import PhaseDetectionError
 from bowlsense.geometry.angles import keypoint_track, linear_speed
 from bowlsense.geometry.body import joint
 from bowlsense.io.video import iter_frames, probe_video
+from bowlsense.phases.heuristic import release_gate
 from bowlsense.render.ffmpeg import H264Writer
 from bowlsense.schemas import FramePose, PoseSequence
 
@@ -40,7 +41,8 @@ def find_releases(seq: PoseSequence, settings: ClippingSettings) -> list[int]:
     wrist = keypoint_track(seq, joint(arm, "bowling", "wrist"))
     shoulder = keypoint_track(seq, joint(arm, "bowling", "shoulder"))
     speed = linear_speed(wrist, seq.fps)
-    speed[~(wrist[:, 1] < shoulder[:, 1])] = np.nan
+    gate, _ = release_gate(wrist, shoulder)
+    speed[~gate] = np.nan
     if not np.isfinite(speed).any():
         raise PhaseDetectionError(
             "No delivery found: the bowling wrist is never above the shoulder."

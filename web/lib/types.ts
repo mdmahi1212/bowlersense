@@ -40,6 +40,11 @@ export interface BowlSense {
   Keypoint?: Keypoint;
   LegalityResult?: LegalityResult;
   LocalSettings?: LocalSettings;
+  ManualElbowIn?: ManualElbowIn;
+  ManualElbowPoint?: ManualElbowPoint;
+  MetricChange?: MetricChange;
+  ModelInfo?: ModelInfo;
+  ModelsOut?: ModelsOut;
   PeopleTracks?: PeopleTracks;
   PhaseEvents?: PhaseEvents;
   PlanItem?: PlanItem;
@@ -53,11 +58,15 @@ export interface BowlSense {
   ReferencesOut?: ReferencesOut;
   ReleaseIn?: ReleaseIn;
   RiskComponent?: RiskComponent;
+  RunStats?: RunStats;
+  SessionComparison?: SessionComparison;
   SessionOut?: SessionOut;
   SessionRecord?: SessionRecord;
   SessionResult?: SessionResult;
+  SessionSettingsIn?: SessionSettingsIn;
   SettingsOut?: SettingsOut;
   SpellLimit?: SpellLimit;
+  StandardIn?: StandardIn;
   TrackedPerson?: TrackedPerson;
   WorkloadOut?: WorkloadOut;
   WorkloadPoint?: WorkloadPoint;
@@ -481,6 +490,9 @@ export interface DeliveryMetrics {
   biomech_curves: AngleSeries[];
   speed_estimate_kmh: number | null;
   no_ball: NoBallResult | null;
+  rules: RuleResult[];
+  release_event: ReleaseEvent | null;
+  manual_elbow: ManualElbow | null;
 }
 /**
  * Outcome of the front-foot check.
@@ -493,6 +505,67 @@ export interface NoBallResult {
   margin_cm: number | null;
   line: [number, number][] | null;
   note: string;
+}
+/**
+ * One bowling rule checked on one delivery (or a session): the outcome and the evidence
+ * behind it. ``reliability``: verified (calibrated / trustworthy measurement), estimated
+ * (uncalibrated or 2D approximation) or unavailable (the footage can't show it).
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "RuleResult".
+ */
+export interface RuleResult {
+  rule_id: string;
+  name: string;
+  law: string;
+  rule_version: string;
+  result: "LEGAL" | "ILLEGAL" | "POSSIBLE_VIOLATION" | "INCONCLUSIVE" | "NOT_DETECTABLE";
+  measurement: number | null;
+  threshold: number | null;
+  unit: string;
+  confidence: "low" | "medium" | "high";
+  reliability: "verified" | "estimated" | "unavailable";
+  reason: string;
+  evidence: string[];
+  frames: number[];
+  timestamps_s: number[];
+}
+/**
+ * Where and how the release was found. ``reliability``: "exact" when the ball was seen
+ * leaving the hand or the user set the frame; otherwise "estimated" with a +-window.
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "ReleaseEvent".
+ */
+export interface ReleaseEvent {
+  frame: number;
+  t: number;
+  method: "rules" | "model" | "user" | "ball";
+  reliability: "exact" | "estimated";
+  window_frames: number;
+  confidence: number;
+  arm: "right" | "left";
+  wrist: [number, number] | null;
+  elbow: [number, number] | null;
+  shoulder: [number, number] | null;
+  ball: [number, number] | null;
+  joint_source: {
+    [k: string]: string;
+  };
+}
+/**
+ * The elbow measured by hand (shoulder-elbow-wrist clicked on chosen frames). Extension =
+ * angle at the last (release) frame - the smallest angle up to it.
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "ManualElbow".
+ */
+export interface ManualElbow {
+  frames: number[];
+  angles_deg: number[];
+  extension_deg: number;
+  most_bent_frame: number;
+  release_frame: number;
 }
 /**
  * One delivery with what the detail page needs from its session.
@@ -936,6 +1009,115 @@ export interface LocalSettings {
   accuracy: "auto" | "fast" | "accurate";
 }
 /**
+ * At least two frames: from the arm passing horizontal up to release (the last one).
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "ManualElbowIn".
+ */
+export interface ManualElbowIn {
+  /**
+   * @minItems 2
+   * @maxItems 40
+   */
+  points: [ManualElbowPoint, ManualElbowPoint, ...ManualElbowPoint[]];
+}
+/**
+ * Shoulder, elbow and wrist clicked on one clip frame (video pixels).
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "ManualElbowPoint".
+ */
+export interface ManualElbowPoint {
+  frame: number;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  shoulder: [number, number];
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  elbow: [number, number];
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  wrist: [number, number];
+}
+/**
+ * One metric in both sessions.
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "MetricChange".
+ */
+export interface MetricChange {
+  key: string;
+  label: string;
+  unit: string;
+  direction: "higher" | "lower" | "none";
+  noise: number;
+  a: number | null;
+  b: number | null;
+  diff: number | null;
+  pct: number | null;
+  status: "improved" | "declined" | "unchanged" | "changed" | "not_comparable";
+}
+/**
+ * One model file the system can use.
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "ModelInfo".
+ */
+export interface ModelInfo {
+  role: string;
+  file: string;
+  present: boolean;
+  size_mb: number | null;
+  sha256: string | null;
+  input_size: string;
+  in_use: boolean;
+}
+/**
+ * ``GET /models``: what is installed, what runs, how fast it actually ran, and only the
+ * accuracy that was really measured (``evaluated`` false = not evaluated).
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "ModelsOut".
+ */
+export interface ModelsOut {
+  device: {
+    [k: string]: boolean;
+  };
+  accuracy_profile: string;
+  models: ModelInfo[];
+  recent_runs: RunStats[];
+  evaluated: boolean;
+  evaluation_note: string;
+  pose_benchmark: {
+    [k: string]: unknown;
+  } | null;
+}
+/**
+ * Measured cost of one finished analysis.
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "RunStats".
+ */
+export interface RunStats {
+  session_id: string;
+  name: string;
+  frames: number;
+  real_fps: number;
+  total_s: number;
+  stages_s: {
+    [k: string]: number;
+  };
+  models_used: {
+    [k: string]: string;
+  };
+}
+/**
  * Everyone tracked in a session's video, and which one was analysed as the bowler.
  *
  * This interface was referenced by `BowlSense`'s JSON-Schema
@@ -1052,6 +1234,23 @@ export interface ReleaseIn {
   frame: number;
 }
 /**
+ * ``GET /compare``: B against A (A = the earlier session or the standard).
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "SessionComparison".
+ */
+export interface SessionComparison {
+  a_id: string;
+  b_id: string;
+  a_is_standard: boolean;
+  metrics: MetricChange[];
+  improved: string[];
+  declined: string[];
+  unchanged: string[];
+  not_comparable: string[];
+  coach_review: string;
+}
+/**
  * A session with its latest job and (when done) its result.
  *
  * This interface was referenced by `BowlSense`'s JSON-Schema
@@ -1103,6 +1302,18 @@ export interface SessionResult {
   similar_pros: [string, number][];
   coach_report: string;
   quality_warnings: string[];
+  session_rules: RuleResult[];
+  bowling_arm_method: string;
+  bowling_arm_confident: boolean;
+  view_source: string;
+  quality: VideoQuality | null;
+  stage_timings_s: {
+    [k: string]: number;
+  };
+  frames_analysed: number;
+  models_used: {
+    [k: string]: string;
+  };
   artifacts: {
     [k: string]: string;
   };
@@ -1136,6 +1347,35 @@ export interface WorkloadResult {
   note: string;
 }
 /**
+ * Measured recording quality (0-100) and what it is made of (each component 0-100).
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "VideoQuality".
+ */
+export interface VideoQuality {
+  score: number;
+  width: number;
+  height: number;
+  real_fps: number;
+  blur_variance: number | null;
+  bowler_tracked_frac: number;
+  joint_visibility: number;
+  components: {
+    [k: string]: number;
+  };
+}
+/**
+ * Correct the camera view and/or bowling arm of a session (re-analysed from the saved
+ * skeleton). ``None`` = detect automatically.
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "SessionSettingsIn".
+ */
+export interface SessionSettingsIn {
+  camera_view: ("side" | "front" | "behind") | null;
+  bowling_arm: ("right" | "left") | null;
+}
+/**
  * Local settings plus read-only facts for the settings page.
  *
  * This interface was referenced by `BowlSense`'s JSON-Schema
@@ -1159,6 +1399,16 @@ export interface SpellLimit {
   max_age: number;
   overs_per_spell: number;
   overs_per_day: number;
+}
+/**
+ * Mark a session as a standard (a coach reference or an athlete's best session).
+ *
+ * This interface was referenced by `BowlSense`'s JSON-Schema
+ * via the `definition` "StandardIn".
+ */
+export interface StandardIn {
+  standard: boolean;
+  label: string;
 }
 /**
  * A bowler's workload history (and spell limits when their age is known).

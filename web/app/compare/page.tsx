@@ -1,15 +1,25 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { SyncCompare } from "@/components/studio/SyncCompare";
 import { PageHead } from "@/components/ui/PageHead";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { SkeletonView, boundsOf } from "@/components/SkeletonView";
-import { Button } from "@/components/ui/Button";
-import { Card, CardTitle } from "@/components/ui/Card";
-import { Empty, ErrorBox, Loading } from "@/components/ui/States";
-import { api, errorText, fileUrl } from "@/lib/api";
-import type { DeliveryOut, FramePose, PoseSequence, ReferencesOut } from "@/lib/types";
+import { SectionHead } from "@/components/ui/SectionHead";
+import { ErrorBox, Loading } from "@/components/ui/States";
+import { api } from "@/lib/api";
+import { loadSide } from "@/lib/side";
+import type { MetricChange, SessionRecord } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
+import { cleanName, cn, fmtDate } from "@/lib/utils";
+
+const STATUS: Record<MetricChange["status"], [string, string]> = {
+  improved: ["Improved", "text-good"],
+  declined: ["Declined", "text-bad"],
+  unchanged: ["Unchanged (within noise)", "text-muted"],
+  changed: ["Changed (neither way is better)", "text-foreground"],
+  not_comparable: ["Not in both sessions", "text-muted"],
+};
 
 export default function ComparePage() {
   return (
@@ -19,260 +29,189 @@ export default function ComparePage() {
   );
 }
 
-/** Frames from BFC to the end of the follow-through (the compared part of the action). */
-function window(frames: FramePose[], from: number, to: number): FramePose[] {
-  return frames.slice(Math.max(0, from), Math.min(frames.length, to + 1));
-}
-
+/** Session against session, or against a standard session the coach chose. */
 function Compare() {
-  const query = useSearchParams();
-  const refs = useAsync(() => api.references(), []);
-  const sessions = useAsync(() => api.sessions(), []);
-  const done = (sessions.data ?? []).filter((s) => s.status === "done");
-  const [sessionId, setSessionId] = useState("");
-  const [deliveryId, setDeliveryId] = useState(query.get("delivery") ?? "");
-  const session = useAsync(
-    () => (sessionId ? api.session(sessionId) : Promise.resolve(null)),
-    [sessionId],
+  const q = useSearchParams();
+  const router = useRouter();
+  const mode = q.get("mode") === "standard" ? "standard" : "sessions";
+  const a = q.get("a") ?? "";
+  const b = q.get("b") ?? "";
+  const list = useAsync(() => api.sessions(), []);
+  const done = (list.data ?? []).filter((s) => s.status === "done");
+  const standards = done.filter((s) => (s.options as { standard?: boolean } | null)?.standard);
+  const cmp = useAsync(() => (a && b ? api.compare(a, b) : Promise.resolve(null)), [a, b]);
+  const sides = useAsync(async () => {
+    if (!a || !b) return null;
+    const [sa, sb] = await Promise.all([api.session(a), api.session(b)]);
+    const da = sa.delivery_ids[0];
+    const db = sb.delivery_ids[0];
+    if (!da || !db) return null;
+    return Promise.all([loadSide(da), loadSide(db)]);
+  }, [a, b]);
+  const edges = useAsync(() => api.references().then((r) => r.edges), []);
+
+  const set = (patch: Record<string, string>) => {
+    const p = new URLSearchParams(q.toString());
+    Object.entries(patch).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)));
+    router.replace(`/compare?${p.toString()}`);
+  };
+  const pick = (key: "a" | "b", options: SessionRecord[], label: string) => (
+    <label className="block">
+      <span className="kicker">{label}</span>
+      <select
+        value={key === "a" ? a : b}
+        onChange={(e) => set({ [key]: e.target.value })}
+        className="w-full border-b border-foreground/60 bg-transparent py-2 font-display text-xl outline-none"
+        aria-label={label}
+      >
+        <option value="">Choose…</option>
+        {options.map((s) => {
+          const label2 = (s.options as { standard_label?: string } | null)?.standard_label;
+          return (
+            <option key={s.id} value={s.id}>
+              {label2 ? `${label2} · ` : ""}
+              {cleanName(s.original_name)} · {fmtDate(s.created_at)}
+            </option>
+          );
+        })}
+      </select>
+    </label>
   );
-  const delivery = useAsync(
-    () => (deliveryId ? api.delivery(deliveryId) : Promise.resolve(null)),
-    [deliveryId],
-  );
-  const [refName, setRefName] = useState("");
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-12">
       <PageHead
         kicker="Insight"
-        title="Compare with a reference action"
-        deck="Your action against a textbook reference, aligned in time with dynamic time warping, joint by joint."
+        title="Compare"
+        deck="Two real sessions side by side, or a session against a standard you set. Every number is measured; small differences are reported as noise, not progress."
+        aside={
+          <Link href="/compare/reference" className="text-sm text-muted hover:text-foreground">
+            Against a reference action →
+          </Link>
+        }
       />
-      <Card>
-        <div className="flex flex-wrap items-end gap-3 text-sm">
-          <label className="flex flex-col gap-1">
-            Session
-            <select
-              value={sessionId}
-              onChange={(e) => {
-                setSessionId(e.target.value);
-                setDeliveryId("");
-              }}
-              className="min-w-48 border border-border bg-surface-2 px-3 py-2"
-            >
-              <option value="">{delivery.data ? "(from link)" : "Choose…"}</option>
-              {done.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.original_name ?? s.id.slice(0, 8)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {session.data && (
-            <label className="flex flex-col gap-1">
-              Delivery
-              <select
-                value={deliveryId}
-                onChange={(e) => setDeliveryId(e.target.value)}
-                className="border border-border bg-surface-2 px-3 py-2"
-              >
-                <option value="">Choose…</option>
-                {session.data.delivery_ids.map((id, i) => (
-                  <option key={id} value={id}>
-                    Delivery {i + 1}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="flex flex-col gap-1">
-            Reference
-            <select
-              value={refName}
-              onChange={(e) => setRefName(e.target.value)}
-              className="min-w-56 border border-border bg-surface-2 px-3 py-2"
-            >
-              <option value="">Choose…</option>
-              {(refs.data?.references ?? []).map((r) => (
-                <option key={r.name} value={r.name}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </Card>
-      {(refs.error || sessions.error || delivery.error) && (
-        <ErrorBox error={(refs.error ?? sessions.error ?? delivery.error)!} />
-      )}
-      {done.length === 0 && sessions.data && !delivery.data && (
-        <Empty title="No finished sessions yet">Analyse a video first, then compare it here.</Empty>
-      )}
-      {delivery.data && refs.data && refName ? (
-        <SideBySide out={delivery.data} refs={refs.data} refName={refName} />
-      ) : (
-        (delivery.data || refName) && (
-          <p className="text-sm text-muted">Choose a delivery and a reference.</p>
-        )
-      )}
-      {refs.data && (
-        <Card>
-          <CardTitle>About the references</CardTitle>
-          <ul className="space-y-1 text-sm">
-            {refs.data.references.map((r) => (
-              <li key={r.name}>
-                <span className="font-medium">{r.name}:</span> {r.description}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-    </div>
-  );
-}
-
-function SideBySide({
-  out,
-  refs,
-  refName,
-}: {
-  out: DeliveryOut;
-  refs: ReferencesOut;
-  refName: string;
-}) {
-  const ref = refs.references.find((r) => r.name === refName)!;
-  const d = out.delivery;
-  const [pose, setPose] = useState<PoseSequence | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [t, setT] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [mirror, setMirror] = useState(out.bowling_arm === "left");
-
-  useEffect(() => {
-    let live = true;
-    fetch(fileUrl(out.pose))
-      .then((r) =>
-        r.ok
-          ? (r.json() as Promise<PoseSequence>)
-          : Promise.reject(new Error(`pose.json: ${r.status}`)),
-      )
-      .then((p) => live && setPose(p))
-      .catch((e: unknown) => live && setError(errorText(e)));
-    return () => {
-      live = false;
-    };
-  }, [out.pose]);
-
-  useEffect(() => {
-    if (!playing) return;
-    const timer = setInterval(() => setT((v) => (v >= 1 ? 0 : Math.min(1, v + 0.01))), 40);
-    return () => clearInterval(timer);
-  }, [playing]);
-
-  const user = useMemo(() => {
-    if (!pose) return [];
-    const start = d.clip_start;
-    const byIdx = new Map(pose.frames.map((f) => [f.frame_idx, f]));
-    const clip: FramePose[] = [];
-    for (let i = start + d.phases.bfc; i <= start + d.phases.follow_through_end; i++) {
-      const f = byIdx.get(i);
-      if (f) clip.push(f);
-    }
-    return clip;
-  }, [pose, d]);
-  const reference = useMemo(
-    () => window(ref.sequence.frames, ref.phases.bfc, ref.phases.follow_through_end),
-    [ref],
-  );
-  const userBounds = useMemo(() => boundsOf(user), [user]);
-  const refBounds = useMemo(() => boundsOf(reference), [reference]);
-  const pick = (frames: FramePose[]) =>
-    frames.length ? frames[Math.round(t * (frames.length - 1))] : null;
-  const comparison = d.comparisons.find((c) => c.name === refName);
-  const maxDev = Math.max(1, ...Object.values(comparison?.deviation_deg ?? {}));
-
-  if (error) return <ErrorBox error={error} />;
-  if (!pose) return <Loading label="Loading keypoints…" />;
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardTitle>Your delivery {d.delivery_idx + 1}</CardTitle>
-          <SkeletonView
-            frame={pick(user)}
-            bounds={userBounds}
-            edges={refs.edges}
-            colour="var(--accent)"
-            mirror={mirror}
-            label="Your skeleton"
-          />
-        </Card>
-        <Card>
-          <CardTitle>{ref.name}</CardTitle>
-          <SkeletonView
-            frame={pick(reference)}
-            bounds={refBounds}
-            edges={refs.edges}
-            colour="var(--good)"
-            label="Reference skeleton"
-          />
-        </Card>
-      </div>
-      <Card>
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <Button onClick={() => setPlaying((p) => !p)}>{playing ? "Pause" : "Play"}</Button>
-          <label className="flex flex-1 items-center gap-2">
-            <span className="sr-only">Position from back-foot contact to follow-through</span>
-            <input
-              type="range"
-              min={0}
-              max={1000}
-              value={Math.round(t * 1000)}
-              onChange={(e) => {
-                setPlaying(false);
-                setT(Number(e.target.value) / 1000);
-              }}
-              className="flex-1"
-            />
-          </label>
-          <span className="tabular-nums text-muted">
-            {Math.round(t * 100)}% BFC → follow-through
-          </span>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={mirror} onChange={(e) => setMirror(e.target.checked)} />
-            Mirror mine
-          </label>
-        </div>
-        <p className="mt-2 text-xs text-muted">
-          Both actions are time-normalised from back-foot contact to the end of the follow-through.
-        </p>
-      </Card>
-      {comparison && (
-        <Card>
-          <CardTitle
-            aside={
-              <span className="text-sm">
-                {comparison.similarity_pct.toFixed(0)}% similar overall
-              </span>
-            }
+      <div className="flex gap-6 border-b border-foreground" role="tablist">
+        {(
+          [
+            ["sessions", "Session vs session"],
+            ["standard", "Session vs standard"],
+          ] as const
+        ).map(([k, l]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={mode === k}
+            onClick={() => set({ mode: k, a: "" })}
+            className={cn(
+              "uline -mb-px pb-2 font-display text-lg",
+              mode === k ? "text-foreground" : "text-muted hover:text-foreground",
+            )}
           >
-            Per-joint deviation
-          </CardTitle>
-          <ul className="space-y-2 text-sm">
-            {Object.entries(comparison.deviation_deg).map(([joint, dev]) => (
-              <li key={joint} className="grid grid-cols-[9rem_1fr_4rem] items-center gap-2">
-                <span>{joint.replace(/_/g, " ")}</span>
-                <span className="h-3 rounded bg-surface-2">
-                  <span
-                    className="block h-3 rounded bg-accent"
-                    style={{ width: `${(dev / maxDev) * 100}%` }}
-                  />
-                </span>
-                <span className="text-right tabular-nums">{dev.toFixed(1)}°</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+            {l}
+          </button>
+        ))}
+      </div>
+      {list.error && <ErrorBox error={list.error} />}
+      <div className="grid gap-8 md:grid-cols-2">
+        {mode === "standard" ? (
+          standards.length === 0 ? (
+            <p className="text-sm text-muted">
+              No standard yet. Open a session and press <b>Mark as standard</b> (a coach reference
+              or the athlete&apos;s best session).
+            </p>
+          ) : (
+            pick("a", standards, "Standard (A)")
+          )
+        ) : (
+          pick("a", done, "Session A (earlier)")
+        )}
+        {pick("b", done, "Session B")}
+      </div>
+
+      {a && b && (
+        <>
+          <section>
+            <SectionHead
+              n="01"
+              title="Dual video studio"
+              hint="Delivery 1 of each session, locked together at release"
+            />
+            {sides.error && <ErrorBox error={sides.error} />}
+            {sides.data && edges.data ? (
+              <SyncCompare a={sides.data[0]} b={sides.data[1]} edges={edges.data} />
+            ) : (
+              !sides.error && <Loading label="Loading both videos…" />
+            )}
+          </section>
+          <section>
+            <SectionHead n="02" title="Metric by metric" hint="B compared with A" />
+            {cmp.error && <ErrorBox error={cmp.error} />}
+            {cmp.data && (
+              <table className="w-full text-sm" data-testid="compare-table">
+                <thead>
+                  <tr className="kicker border-b border-foreground text-left">
+                    <th className="py-2">Measure</th>
+                    <th className="py-2 text-right">A</th>
+                    <th className="py-2 text-right">B</th>
+                    <th className="py-2 text-right">Change</th>
+                    <th className="py-2 text-right">Verdict</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cmp.data.metrics.map((m) => {
+                    const [word, cls] = STATUS[m.status];
+                    const u = m.unit === "deg" ? "°" : m.unit ? ` ${m.unit}` : "";
+                    return (
+                      <tr key={m.key} className="border-b border-border">
+                        <td className="py-2.5">
+                          {m.label}
+                          <span className="ml-2 text-xs text-muted">
+                            {m.direction === "none"
+                              ? "no better direction"
+                              : `${m.direction} is better`}{" "}
+                            · noise ±{m.noise}
+                          </span>
+                        </td>
+                        <td className="tabular py-2.5 text-right">
+                          {m.a == null ? "—" : `${m.a}${u}`}
+                        </td>
+                        <td className="tabular py-2.5 text-right">
+                          {m.b == null ? "—" : `${m.b}${u}`}
+                        </td>
+                        <td className="tabular py-2.5 text-right">
+                          {m.diff == null ? "—" : `${m.diff > 0 ? "+" : ""}${m.diff}${u}`}
+                          {m.pct != null && (
+                            <span className="ml-1 text-xs text-muted">
+                              ({m.pct > 0 ? "+" : ""}
+                              {m.pct}%)
+                            </span>
+                          )}
+                        </td>
+                        <td className={cn("py-2.5 text-right", cls)}>{word}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </section>
+          {cmp.data && (
+            <section>
+              <SectionHead
+                n="03"
+                title="Coach review"
+                hint="Written from the measured changes only"
+              />
+              <div
+                className="max-w-[72ch] whitespace-pre-wrap font-display text-[17px] leading-8"
+                data-testid="compare-review"
+              >
+                {cmp.data.coach_review}
+              </div>
+            </section>
+          )}
+        </>
       )}
     </div>
   );

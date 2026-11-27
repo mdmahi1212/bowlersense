@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, model_validator
 from bowlsense import __version__
 from bowlsense.analysis.compare import ReferenceAction, load_references
 from bowlsense.analysis.fatigue import assess_workload
+from bowlsense.analysis.session_compare import MetricChange, SessionComparison, compare_sessions
 from bowlsense.coach.drills import DRILLS, Drill
 from bowlsense.coach.llm import ChatTurn, OllamaClient, OllamaUnavailableError, coach_reply
 from bowlsense.coach.prompts import CoachSummary
@@ -41,6 +42,7 @@ from bowlsense.errors import (
     UnsupportedMediaError,
 )
 from bowlsense.evaluation import EvaluationReport
+from bowlsense.geometry.angles import joint_angle
 from bowlsense.geometry.pitch import calibrate
 from bowlsense.image_mode import ImageAnalysis, ImageCheck, analyze_image
 from bowlsense.local_settings import (
@@ -53,9 +55,11 @@ from bowlsense.pipeline import reanalyse_delivery
 from bowlsense.render.appendix import build_appendix, merge_pdfs
 from bowlsense.render.clip import write_highlight_reel, write_poster, write_release_clip
 from bowlsense.render.ffmpeg import transcode_cfr
+from bowlsense.rules import with_rules
 from bowlsense.schemas import (
     SKELETON_EDGES,
     DeliveryMetrics,
+    ManualElbow,
     PeopleTracks,
     PoseSequence,
     SessionResult,
@@ -103,6 +107,78 @@ class ReleaseIn(BaseModel):
     """The release frame (within the delivery's clip) chosen by the user."""
 
     frame: int = Field(ge=1)
+
+
+def joint_angle_2d(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> float:
+    """Internal angle at ``b`` (degrees, 180 = straight) from three clicked points."""
+    return float(joint_angle(np.array(a), np.array(b), np.array(c)))
+
+
+class ManualElbowPoint(BaseModel):
+    """Shoulder, elbow and wrist clicked on one clip frame (video pixels)."""
+
+    frame: int = Field(ge=0)
+    shoulder: tuple[float, float]
+    elbow: tuple[float, float]
+    wrist: tuple[float, float]
+
+
+class ManualElbowIn(BaseModel):
+    """At least two frames: from the arm passing horizontal up to release (the last one)."""
+
+    points: list[ManualElbowPoint] = Field(min_length=2, max_length=40)
+
+
+class ModelInfo(BaseModel):
+    """One model file the system can use."""
+
+    role: str
+    file: str
+    present: bool
+    size_mb: float | None
+    sha256: str | None  # from models/MANIFEST.json (recorded at download)
+    input_size: str
+    in_use: bool  # selected by the current accuracy profile / settings
+
+
+class RunStats(BaseModel):
+    """Measured cost of one finished analysis."""
+
+    session_id: str
+    name: str
+    frames: int
+    real_fps: float
+    total_s: float
+    stages_s: dict[str, float]
+    models_used: dict[str, str]
+
+
+class ModelsOut(BaseModel):
+    """``GET /models``: what is installed, what runs, how fast it actually ran, and only the
+    accuracy that was really measured (``evaluated`` false = not evaluated)."""
+
+    device: dict[str, bool]
+    accuracy_profile: str
+    models: list[ModelInfo]
+    recent_runs: list[RunStats]
+    evaluated: bool
+    evaluation_note: str
+    pose_benchmark: dict[str, Any] | None
+
+
+class StandardIn(BaseModel):
+    """Mark a session as a standard (a coach reference or an athlete's best session)."""
+
+    standard: bool
+    label: str = Field(default="", max_length=80)
+
+
+class SessionSettingsIn(BaseModel):
+    """Correct the camera view and/or bowling arm of a session (re-analysed from the saved
+    skeleton). ``None`` = detect automatically."""
+
+    camera_view: Literal["side", "front", "behind"] | None = None
+    bowling_arm: Literal["right", "left"] | None = None
 
 
 class BowlerChoiceIn(BaseModel):
@@ -322,7 +398,15 @@ class AppState:
         path = self.output_dir(session_id) / "result.json"
         if not path.is_file():
             return None
-        result = SessionResult.model_validate_json(path.read_text(encoding="utf-8"))
+        raw = SessionResult.model_validate_json(path.read_text(encoding="utf-8"))
+        manual_dir = path.parent / "manual_elbow"
+        raw = raw.model_copy(update={"deliveries": [
+            d.model_copy(update={"manual_elbow": ManualElbow.model_validate_json(
+                (manual_dir / f"{i}.json").read_text(encoding="utf-8"))})
+            if (manual_dir / f"{i}.json").is_file() else d
+            for i, d in enumerate(raw.deliveries)
+        ]})  # fmt: skip
+        result = with_rules(raw, self.settings.rules)
         prefix = f"{OUTPUTS_DIR}/{session_id}/"
         return result.model_copy(
             update={
@@ -786,6 +870,60 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         state.repo.get_session(session_id)
         return load_people(session_id)
 
+    @app.put("/deliveries/{delivery_id}/manual-elbow")
+    def set_manual_elbow(delivery_id: str, body: ManualElbowIn) -> DeliveryOut:
+        """Store a hand-measured elbow: it then decides the illegal-action rule."""
+        ref, _, out_dir = _delivery_files(delivery_id)
+        pts = sorted(body.points, key=lambda p: p.frame)
+        angles = [joint_angle_2d(p.shoulder, p.elbow, p.wrist) for p in pts]
+        k = int(np.argmin(angles))
+        manual = ManualElbow(
+            frames=[p.frame for p in pts],
+            angles_deg=[round(a, 1) for a in angles],
+            extension_deg=round(angles[-1] - min(angles), 1),
+            most_bent_frame=pts[k].frame,
+            release_frame=pts[-1].frame,
+        )
+        path = out_dir / "manual_elbow" / f"{ref.idx}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(manual.model_dump_json(), encoding="utf-8")
+        return get_delivery(delivery_id)
+
+    @app.delete("/deliveries/{delivery_id}/manual-elbow")
+    def clear_manual_elbow(delivery_id: str) -> DeliveryOut:
+        """Remove the hand-measured elbow (back to the automatic measurement)."""
+        ref, _, out_dir = _delivery_files(delivery_id)
+        (out_dir / "manual_elbow" / f"{ref.idx}.json").unlink(missing_ok=True)
+        return get_delivery(delivery_id)
+
+    @app.post("/sessions/{session_id}/cancel")
+    def cancel_session(session_id: str) -> SessionOut:
+        """Ask the worker to stop analysing this session (it stops at its next progress
+        update, within about a second, and the session is marked failed: cancelled)."""
+        session = state.repo.get_session(session_id)
+        if session.status not in ("queued", "processing"):
+            raise HTTPException(409, "Only a queued or running analysis can be cancelled.")
+        state.repo.set_session_options(
+            session_id, {**(session.options or {}), "cancel_requested": True}
+        )
+        return session_out(session_id)
+
+    @app.post("/sessions/{session_id}/settings")
+    def session_settings(session_id: str, body: SessionSettingsIn) -> SessionOut:
+        """Set this session's camera view and bowling arm, then re-analyse it from the saved
+        skeleton (no new pose estimation)."""
+        session = state.repo.get_session(session_id)
+        if session.status in ("queued", "processing"):
+            raise HTTPException(409, "The session is still being analysed; try again when done.")
+        options = {**(session.options or {}), "camera_view": body.camera_view,
+                   "bowling_arm": body.bowling_arm}  # fmt: skip
+        if (state.output_dir(session_id) / "pose.json").is_file():
+            options["reuse_pose"] = True
+        state.repo.set_session_options(session_id, options)
+        state.repo.set_session_status(session_id, "queued")
+        state.repo.create_job(session_id)
+        return session_out(session_id)
+
     @app.post("/sessions/{session_id}/bowler")
     def choose_bowler(session_id: str, body: BowlerChoiceIn) -> SessionOut:
         """Analyse a different tracked person as the bowler (re-runs the session)."""
@@ -1049,6 +1187,91 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "The uploaded video is missing.")
         return FileResponse(video)
 
+    @app.get("/compare")
+    def compare(
+        a: Annotated[str, Query(description="session A (earlier / standard)")],
+        b: Annotated[str, Query(description="session B")],
+    ) -> SessionComparison:
+        """Session B against session A, metric by metric, with a coach review."""
+        state.repo.get_session(a), state.repo.get_session(b)  # 404 for an unknown session
+        ra, rb = state.result(a), state.result(b)
+        if ra is None or rb is None:
+            raise HTTPException(409, "Both sessions must be analysed before comparing them.")
+        standard = bool((state.repo.get_session(a).options or {}).get("standard"))
+        return compare_sessions(ra, rb, a_is_standard=standard)
+
+    @app.post("/sessions/{session_id}/standard")
+    def set_standard(session_id: str, body: StandardIn) -> SessionOut:
+        """Mark (or unmark) a session as a standard to compare others against."""
+        session = state.repo.get_session(session_id)
+        options = {**(session.options or {}), "standard": body.standard,
+                   "standard_label": body.label.strip() if body.standard else ""}  # fmt: skip
+        state.repo.set_session_options(session_id, options)
+        return session_out(session_id)
+
+    @app.get("/models")
+    def models_info() -> ModelsOut:
+        """Installed models, the device in use, measured run times of recent analyses and the
+        measured evaluation (never an invented accuracy)."""
+        eff = effective_settings(settings, load_local_settings(settings))
+        folder = settings.storage.models_path
+        manifest_path = folder / "MANIFEST.json"
+        manifest = json.loads(manifest_path.read_text("utf-8")) if manifest_path.is_file() else {}
+        roles = [
+            ("Pose (fast)", settings.pose.rtm_model,
+             "x".join(map(str, settings.pose.rtm_input_size))),
+            ("Pose (accurate)", settings.pose.accurate_rtm_model,
+             "x".join(map(str, settings.pose.accurate_rtm_input_size))),
+            ("Pose (fallback)", settings.pose.mediapipe_model, "MediaPipe default"),
+            ("Person / ball detector (fast)", settings.detect.yolo_model,
+             f"{settings.detect.person_imgsz}+ px (adapts to frame shape)"),
+            ("Person / ball detector (accurate)", settings.detect.accurate_yolo_model,
+             f"{settings.detect.person_imgsz}+ px; ball {settings.ball.accurate_imgsz} px"),
+            ("Release model (BiLSTM)", settings.phases.model_file, "pose sequence"),
+            ("Bowler selector", settings.detect.selector_model, "track features"),
+            ("3D lifting (MotionBERT-Lite)", settings.pose.lift_model,
+             f"{settings.pose.lift_window} frames"),
+        ]  # fmt: skip
+        in_use = {eff.pose.rtm_model, eff.detect.yolo_model, eff.phases.model_file,
+                  eff.detect.selector_model}  # fmt: skip
+        if eff.pose.lift_3d:
+            in_use.add(eff.pose.lift_model)
+        models = []
+        for role, name, size in roles:
+            f = folder / name
+            models.append(ModelInfo(
+                role=role, file=name, present=f.is_file(),
+                size_mb=round(f.stat().st_size / 1e6, 1) if f.is_file() else None,
+                sha256=(manifest.get(name) or {}).get("sha256"), input_size=size,
+                in_use=name in in_use,
+            ))  # fmt: skip
+        runs = []
+        for rec in state.repo.list_sessions()[:40]:
+            r = state.result(rec.id) if rec.status == "done" else None
+            if r is None or not r.stage_timings_s:
+                continue
+            runs.append(RunStats(
+                session_id=rec.id, name=rec.original_name or rec.id[:8],
+                frames=r.frames_analysed, real_fps=r.fps,
+                total_s=round(sum(r.stage_timings_s.values()), 2),
+                stages_s=r.stage_timings_s, models_used=r.models_used,
+            ))  # fmt: skip
+            if len(runs) >= 8:
+                break
+        eval_path = settings.storage.db_file.parent / "eval" / "metrics.json"
+        bench_path = settings.storage.db_file.parent / "eval" / "pose_compare.json"
+        return ModelsOut(
+            device={**gpu_status()}, accuracy_profile=eff.pose.accuracy,
+            models=models, recent_runs=runs, evaluated=eval_path.is_file(),
+            evaluation_note=("Measured on the labelled real-footage test set and on synthetic "
+                             "bowlers with known answers (see Model evaluation)."
+                             if eval_path.is_file() else
+                             "Not evaluated: a labelled validation dataset is required "
+                             "(run scripts/evaluate.py)."),
+            pose_benchmark=(json.loads(bench_path.read_text("utf-8"))
+                            if bench_path.is_file() else None),
+        )  # fmt: skip
+
     @app.get("/evaluation")
     def evaluation() -> EvaluationReport:
         """The latest model-evaluation report (``python scripts/evaluate.py`` makes it)."""
@@ -1101,6 +1324,15 @@ API_MODELS: tuple[type[BaseModel], ...] = (
     CoachOut, ChatTurn, ConfirmIn, SettingsOut, LocalSettings, WorkloadPoint, WorkloadOut,
     ReferencesOut, ReferenceAction, Drill, DeliveryOut, ImageAnalysis, ImageCheck,
     BowlerChoiceIn,
+    SessionSettingsIn,
+    StandardIn,
+    SessionComparison,
+    MetricChange,
+    ModelInfo,
+    RunStats,
+    ModelsOut,
+    ManualElbowPoint,
+    ManualElbowIn,
     ReleaseIn,
     Annotation,
     AnnotationsIn,

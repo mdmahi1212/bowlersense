@@ -157,9 +157,9 @@ def test_height_scales_linearly(settings: Settings) -> None:
     assert b.height_px / a.height_px == pytest.approx(2.0, rel=1e-6)
 
 
-def test_height_needs_the_head(settings: Settings) -> None:
-    with pytest.raises(PoseQualityError, match="head"):
-        estimate_height_px(_seq_without("nose"), settings.body)
+def test_height_without_the_head_uses_the_torso(settings: Settings) -> None:
+    est = estimate_height_px(_seq_without("nose"), settings.body)
+    assert est.method == "torso" and est.height_px > 0
 
 
 def test_clip_without_runup_measures_height_from_segments(settings: Settings) -> None:

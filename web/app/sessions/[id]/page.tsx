@@ -18,11 +18,13 @@ import { useSessionStatus } from "@/lib/useSessionStatus";
 import { CountUp } from "@/components/motion/CountUp";
 import { PageHead } from "@/components/ui/PageHead";
 import { ReadinessSpell } from "@/components/ReadinessSpell";
+import { RulesTable } from "@/components/RulesTable";
+import { QualityCard, ViewArmCard } from "@/components/SessionCards";
 import { ReleaseConsistency } from "@/components/ReleaseConsistency";
 import { RiskGauge } from "@/components/RiskGauge";
 import type { Arm } from "@/lib/pose";
 import { SectionHead } from "@/components/ui/SectionHead";
-import { bandOf, bandStyle, cleanName, cn, fmt } from "@/lib/utils";
+import { bandOf, bandStyle, cleanName, cn, extensionOf, fmt } from "@/lib/utils";
 
 function eventOf(s: SessionOut): SessionEvent {
   return {
@@ -91,6 +93,7 @@ function SessionView({ out, reload }: { out: SessionOut; reload: () => void }) {
                 {picking ? "Close bowler picker" : "Wrong bowler?"}
               </button>
             )}
+            {status === "done" && <StandardButton out={out} reload={reload} />}
             {status === "done" && (
               <a
                 href={api.reelUrl(id)}
@@ -123,7 +126,7 @@ function SessionView({ out, reload }: { out: SessionOut; reload: () => void }) {
           <PersonPicker sessionId={id} onChosen={reload} />
         </Card>
       )}
-      {(status === "queued" || status === "processing") && <Progress event={live} />}
+      {(status === "queued" || status === "processing") && <Progress event={live} sessionId={id} />}
       {status === "failed" && (
         <ErrorBox
           error={(live?.error ?? out.session.error ?? "The analysis failed.").split("\n")[0]}
@@ -141,7 +144,7 @@ function SessionView({ out, reload }: { out: SessionOut; reload: () => void }) {
   );
 }
 
-function Progress({ event }: { event: SessionEvent | null }) {
+function Progress({ event, sessionId }: { event: SessionEvent | null; sessionId: string }) {
   const pct = Math.round(event?.progress ?? 0);
   return (
     <Card aria-live="polite">
@@ -164,7 +167,14 @@ function Progress({ event }: { event: SessionEvent | null }) {
         <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />
       </div>
       <p className="mt-2 text-xs text-muted">
-        Pose estimation on a CPU can take a few minutes for a long video. You can leave this page.
+        Pose estimation on a CPU can take a few minutes for a long video. You can leave this page.{" "}
+        <button
+          type="button"
+          onClick={() => api.cancel(sessionId).catch(() => undefined)}
+          className="text-bad underline-offset-2 hover:underline"
+        >
+          Cancel the analysis
+        </button>
       </p>
     </Card>
   );
@@ -190,7 +200,8 @@ function Results({
   const injury = avg(ds.map((d) => d.injury.overall));
   const flagged = ds.filter((d) => d.legality.flagged).length;
   const allVerified = ds.every((d) => d.legality.screened);
-  const maxExt = Math.max(0, ...ds.map((d) => d.legality.elbow_extension_deg));
+  const measuredExt = ds.map((d) => extensionOf(d.legality)).filter((v): v is number => v != null);
+  const maxExt = measuredExt.length ? Math.max(...measuredExt) : null;
   const limit = ds[0]?.legality.threshold_deg ?? 15;
   const reason = ds.find((d) => !d.legality.screened)?.legality.not_screened_reason;
   const band = bandStyle[bandOf(injury)];
@@ -264,9 +275,15 @@ function Results({
           />
           <Stat
             label="Fatigue"
-            value={result.fatigue.fatigue_index.toFixed(0)}
-            unit="/100"
-            note={result.fatigue.alert ? "drift alert" : "no drift"}
+            value={result.fatigue.drifts.length ? result.fatigue.fatigue_index.toFixed(0) : "—"}
+            unit={result.fatigue.drifts.length ? "/100" : ""}
+            note={
+              !result.fatigue.drifts.length
+                ? `needs more than ${result.fatigue.baseline_deliveries} deliveries`
+                : result.fatigue.alert
+                  ? "drift alert"
+                  : "no drift"
+            }
             noteCls={result.fatigue.alert ? "text-warn" : undefined}
           />
         </dl>
@@ -336,6 +353,46 @@ function Results({
         </dl>
       </section>
 
+      <section className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
+        <div>
+          <SectionHead title="Recording quality" hint="Measured from the video" />
+          <QualityCard result={result} />
+        </div>
+        <div>
+          <SectionHead title="Camera view & bowling arm" hint="Correct them if they're wrong" />
+          <ViewArmCard sessionId={out.session.id} result={result} onQueued={reload} />
+        </div>
+        <div>
+          <SectionHead title="Bowling rules" hint="Every delivery, every rule we can check" />
+          {result.session_rules.length > 0 && <RulesTable rules={result.session_rules} />}
+          <ul className="mt-3 space-y-1 text-sm">
+            {ds.map((d) => (
+              <li key={d.delivery_idx} className="flex flex-wrap gap-x-3 gap-y-1">
+                <span className="text-muted">Ball {d.delivery_idx + 1}:</span>
+                {d.rules
+                  .filter((r) => r.result !== "NOT_DETECTABLE")
+                  .map((r) => (
+                    <span key={r.rule_id}>
+                      {r.name}{" "}
+                      <b
+                        className={
+                          r.result === "LEGAL"
+                            ? "text-good"
+                            : r.result === "ILLEGAL"
+                              ? "text-bad"
+                              : "text-warn"
+                        }
+                      >
+                        {r.result.replace("_", " ").toLowerCase()}
+                      </b>
+                    </span>
+                  ))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       <section>
         <SectionHead
           title="Readiness and workload"
@@ -379,7 +436,7 @@ function Results({
                     verified={d.legality.screened}
                   />
                   <span className="tabular ml-2 text-sm">
-                    {fmt(d.legality.elbow_extension_deg, 1, "°")}
+                    {fmt(extensionOf(d.legality), 1, "°")}
                   </span>
                 </span>
                 <span className="hidden text-sm sm:block">
@@ -441,7 +498,7 @@ function Results({
                   </div>
                   <p className="tabular text-xs text-muted">
                     Technique {d.technique_score == null ? "—" : d.technique_score.toFixed(0)} ·
-                    elbow {fmt(d.legality.elbow_extension_deg, 1, "°")}
+                    elbow {fmt(extensionOf(d.legality), 1, "°")}
                   </p>
                 </>
               );
@@ -605,5 +662,24 @@ function Stat({
       </dd>
       {note && <p className={cn("mt-2 text-sm", noteCls ?? "text-muted")}>{note}</p>}
     </div>
+  );
+}
+
+/** Mark this session as a standard (coach reference / best session) for comparisons. */
+function StandardButton({ out, reload }: { out: SessionOut; reload: () => void }) {
+  const on = Boolean((out.session.options as { standard?: boolean } | null)?.standard);
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        api
+          .setStandard(out.session.id, !on, on ? "" : "Standard")
+          .then(reload)
+          .catch(() => undefined)
+      }
+      className="border border-foreground px-4 py-2 hover:bg-foreground hover:text-background"
+    >
+      {on ? "Standard ✓" : "Mark as standard"}
+    </button>
   );
 }
