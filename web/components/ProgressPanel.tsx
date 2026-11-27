@@ -191,7 +191,7 @@ export function ProgressPanel({ progress }: { progress: ProgressOut }) {
             >
               <span className="kicker">Best delivery</span>
               <span className="mt-1 block font-display text-xl">
-                Technique {progress.best.technique.toFixed(0)} →
+                Technique {progress.best.technique?.toFixed(0) ?? "—"} →
               </span>
             </Link>
           )}
@@ -202,7 +202,7 @@ export function ProgressPanel({ progress }: { progress: ProgressOut }) {
             >
               <span className="kicker">Most to work on</span>
               <span className="mt-1 block font-display text-xl">
-                Technique {progress.worst.technique.toFixed(0)} →
+                Technique {progress.worst.technique?.toFixed(0) ?? "—"} →
               </span>
             </Link>
           )}

@@ -54,3 +54,6 @@ data/settings.json
 
 # personal data-download scripts and caches
 get_data/
+
+# graphify knowledge graph output
+graphify-out/

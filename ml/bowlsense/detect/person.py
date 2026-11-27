@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -377,6 +377,36 @@ def track_travel(track: PersonTrack) -> float:
         return 0.0
     c = np.array([((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in track.boxes])
     return float(np.abs(np.diff(c, axis=0)).sum())
+
+
+def match_anchor(
+    tracks: list[PersonTrack],
+    anchors: Sequence[tuple[int, BBox]],
+    search: int = 15,
+    min_contain: float = 0.5,
+) -> int | None:
+    """The track a user's pick refers to, matched against every sampled (frame, box) anchor.
+
+    Re-tracking can shift boxes slightly, so one anchor frame may miss the 0.5 containment
+    threshold while the person is still unmistakably the same. Scoring all anchors and picking
+    the track with the most matches (best average score as the tie-break) keeps the pick stable.
+    """
+    votes: dict[int, list[float]] = {}
+    for frame, box in anchors:
+        for t in tracks:
+            near = [f for f in t.frames if abs(f - frame) <= search]
+            if not near:
+                continue
+            f = min(near, key=lambda g: abs(g - frame))
+            b = t.box_at(f)
+            if b is None:
+                continue
+            c = _containment(b, box)
+            if c >= min_contain:
+                votes.setdefault(t.track_id, []).append(c - 0.01 * abs(f - frame))
+    if not votes:
+        return None
+    return max(votes, key=lambda tid: (len(votes[tid]), float(np.mean(votes[tid]))))
 
 
 def track_at(

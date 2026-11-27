@@ -185,7 +185,8 @@ function Results({
   const heightCm = bowler?.height_cm ?? null;
   const ds = result.deliveries;
   const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
-  const technique = avg(ds.map((d) => d.technique_score));
+  const scored = ds.map((d) => d.technique_score).filter((v): v is number => v != null);
+  const technique = scored.length ? avg(scored) : null;
   const injury = avg(ds.map((d) => d.injury.overall));
   const flagged = ds.filter((d) => d.legality.flagged).length;
   const allVerified = ds.every((d) => d.legality.screened);
@@ -225,6 +226,11 @@ function Results({
             arm-horizontal and release, against a {limit.toFixed(0)}° limit
             {ds.length > 1 && ` (${ds.length - flagged} legal, ${flagged} not legal)`}.
           </p>
+          <p className="mt-2 max-w-xl text-sm text-muted">
+            Legality is about how much the arm <i>straightens</i> during delivery, not how straight
+            it is at release, so a near-straight arm at release can still be over the limit if it
+            was bent just before. Open a delivery to see both angles.
+          </p>
           {!allVerified && reason && (
             <p className="mt-4 max-w-xl border-l-2 border-warn pl-4 text-sm leading-relaxed text-muted">
               <span className="font-medium text-warn">Why it isn&apos;t certain. </span>
@@ -239,7 +245,7 @@ function Results({
         <dl className="grid grid-cols-2 self-start border-l border-border">
           <Stat
             label="Technique"
-            value={technique.toFixed(0)}
+            value={technique == null ? "—" : technique.toFixed(0)}
             unit="/100"
             testId="technique-score"
           />
@@ -377,7 +383,10 @@ function Results({
                   </span>
                 </span>
                 <span className="hidden text-sm sm:block">
-                  Technique <b className="tabular">{d.technique_score.toFixed(0)}</b>
+                  Technique{" "}
+                  <b className="tabular">
+                    {d.technique_score == null ? "—" : d.technique_score.toFixed(0)}
+                  </b>
                 </span>
                 <span className="hidden min-w-0 truncate text-sm text-muted sm:block">
                   <span className={b.text}>{b.label} load</span>
@@ -431,8 +440,8 @@ function Results({
                     />
                   </div>
                   <p className="tabular text-xs text-muted">
-                    Technique {d.technique_score.toFixed(0)} · elbow{" "}
-                    {fmt(d.legality.elbow_extension_deg, 1, "°")}
+                    Technique {d.technique_score == null ? "—" : d.technique_score.toFixed(0)} ·
+                    elbow {fmt(d.legality.elbow_extension_deg, 1, "°")}
                   </p>
                 </>
               );

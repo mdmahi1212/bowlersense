@@ -146,7 +146,9 @@ def classification_report(
         vals = [v if v is not None else 0.0 for v in values]
         return float(np.mean(vals)) if vals else 0.0
 
-    counts = np.bincount([list(labels).index(t) for t in y_true], minlength=len(labels))
+    # baseline on the same cases accuracy is computed on (the predicted ones), so the two
+    # numbers answer the same question; including abstentions would inflate the baseline
+    counts = np.bincount([list(labels).index(t) for t in t_kept], minlength=len(labels))
     return ClassificationReport(
         task=task,
         description=description,
@@ -166,7 +168,7 @@ def classification_report(
         per_class=per_class,
         abstained=len(y_true) - n,
         coverage=n / len(y_true),
-        baseline_accuracy=float(counts.max()) / len(y_true),
+        baseline_accuracy=float(counts.max()) / n,
         notes=list(notes),
     )
 

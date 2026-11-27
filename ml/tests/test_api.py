@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -146,6 +148,21 @@ def test_upload_rejects_bad_types(env: Env) -> None:
     assert not any((env.storage.root / "raw").iterdir())
 
 
+def test_upload_types_come_from_config(env: Env) -> None:
+    """The accepted suffixes are ``api.allowed_extensions``, not a hard-coded list."""
+    api = env.settings.api.model_copy(update={"allowed_extensions": (".mp4", ".png")})
+    client = TestClient(create_app(env.settings.model_copy(update={"api": api})))
+    # .avi used to be hard-coded into the video endpoint; it is no longer configured
+    r = client.post("/sessions", files={"file": ("x.avi", b"0", "video/x-msvideo")})
+    assert r.status_code == 415
+    # a configured image suffix is still routed to the image endpoint, not the video one
+    r = client.post("/sessions", files={"file": ("x.png", b"\x89PNG", "image/png")})
+    assert r.status_code == 415 and "/analyze/image" in r.json()["detail"]
+    # and a still-image suffix missing from the config is refused by the image endpoint
+    r = client.post("/analyze/image", files={"file": ("x.jpg", b"0", "image/jpeg")})
+    assert r.status_code == 415
+
+
 def test_upload_too_large(env: Env, clip: tuple[bytes, bytes]) -> None:
     api = env.settings.api.model_copy(update={"max_upload_mb": 1})
     small = TestClient(create_app(env.settings.model_copy(update={"api": api})))
@@ -198,6 +215,29 @@ def test_sse_stream_reports_done(done: Env) -> None:
         assert r.headers["content-type"].startswith("text/event-stream")
         events = [json.loads(line[6:]) for line in r.iter_lines() if line.startswith("data: ")]
     assert events[-1]["status"] == "done" and events[-1]["progress"] == 100
+
+
+def test_sse_stream_reports_deletion(env: Env, clip: tuple[bytes, bytes]) -> None:
+    """Deleting a session while its page is open ends the stream with a *named* ``deleted``
+    event, which is what the web hook listens for (``onmessage`` never sees it)."""
+    sid = env.upload(clip)["session"]
+    assert isinstance(sid, dict)
+    session_id = str(sid["id"])
+    other = TestClient(create_app(env.settings))  # a second client: delete from another request
+
+    def killer() -> None:
+        time.sleep(0.3)  # let the stream start polling first
+        assert other.delete(f"/sessions/{session_id}").status_code == 200
+
+    thread = threading.Thread(target=killer)
+    thread.start()
+    try:
+        with env.client.stream("GET", f"/sessions/{session_id}/events") as r:
+            lines = [line for line in r.iter_lines() if line.startswith("event: deleted")]
+    finally:
+        thread.join(timeout=10)
+        other.close()
+    assert lines == ["event: deleted"]
 
 
 def test_files_with_range_and_traversal(done: Env) -> None:
@@ -429,15 +469,20 @@ def test_pick_the_bowler(env: Env, clip: tuple[bytes, bytes]) -> None:
     body = r.json()
     assert body["session"]["status"] == "queued"
     # the pick is remembered by where the person was (ids change on re-tracking)
-    assert body["session"]["options"]["bowler_anchor"] == [1, [0, 0, 10, 20]]
+    assert body["session"]["options"]["bowler_anchor"] == [
+        [0, [0, 0, 10, 20]],
+        [1, [0, 0, 10, 20]],
+        [2, [0, 0, 10, 20]],
+    ]
     assert "bowler_track_id" not in body["session"]["options"]
     assert "reuse_pose" not in body["session"]["options"]
     job = env.repo.claim_next_job()
     assert job is not None
-    assert env.worker.options_for(job, load_local_settings_for(env)).bowler_anchor == (
-        1,
-        (0, 0, 10, 20),
-    )
+    assert env.worker.options_for(job, load_local_settings_for(env)).bowler_anchor == [
+        (0, (0, 0, 10, 20)),
+        (1, (0, 0, 10, 20)),
+        (2, (0, 0, 10, 20)),
+    ]
 
 
 def load_local_settings_for(env: Env) -> LocalSettings:

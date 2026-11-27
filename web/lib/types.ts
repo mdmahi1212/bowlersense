@@ -334,6 +334,9 @@ export interface LegalityResult {
   note: string;
   front_foot_no_ball: boolean | null;
   measured: boolean;
+  release_elbow_deg: number | null;
+  most_bent_deg: number | null;
+  most_bent_frame: number | null;
 }
 /**
  * Module C: technique faults for one delivery.
@@ -352,7 +355,7 @@ export interface FaultReport {
   not_measured: {
     [k: string]: string;
   };
-  technique_score: number;
+  technique_score: number | null;
 }
 /**
  * A detected technique fault.
@@ -448,7 +451,7 @@ export interface DeliveryMetrics {
   action_type: string;
   legality: LegalityResult;
   faults: Fault[];
-  technique_score: number;
+  technique_score: number | null;
   injury: InjuryRisk;
   speed_kmh: number | null;
   length: string | null;
@@ -981,7 +984,7 @@ export interface PoseSequence {
 export interface ProgressDelivery {
   delivery_id: string;
   idx: number;
-  technique: number;
+  technique: number | null;
   elbow_extension_deg: number;
   verdict: string;
 }
@@ -1008,7 +1011,7 @@ export interface ProgressPoint {
   name: string;
   day: string;
   deliveries: number;
-  technique: number;
+  technique: number | null;
   injury: number;
   elbow_extension_max: number;
   release_height_pct: number | null;

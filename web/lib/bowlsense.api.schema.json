@@ -1217,10 +1217,18 @@
           "type": "array"
         },
         "technique_score": {
-          "maximum": 100,
-          "minimum": 0,
-          "title": "Technique Score",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Technique Score"
         },
         "injury": {
           "$ref": "#/$defs/InjuryRisk"
@@ -1969,10 +1977,18 @@
           "type": "object"
         },
         "technique_score": {
-          "maximum": 100,
-          "minimum": 0,
-          "title": "Technique Score",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Technique Score"
         }
       },
       "required": [
@@ -2673,6 +2689,42 @@
           "default": true,
           "title": "Measured",
           "type": "boolean"
+        },
+        "release_elbow_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Release Elbow Deg"
+        },
+        "most_bent_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Most Bent Deg"
+        },
+        "most_bent_frame": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Most Bent Frame"
         }
       },
       "required": [
@@ -2686,7 +2738,10 @@
         "confidence",
         "note",
         "front_foot_no_ball",
-        "measured"
+        "measured",
+        "release_elbow_deg",
+        "most_bent_deg",
+        "most_bent_frame"
       ],
       "title": "LegalityResult",
       "type": "object"
@@ -3066,8 +3121,15 @@
           "type": "integer"
         },
         "technique": {
-          "title": "Technique",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Technique"
         },
         "elbow_extension_deg": {
           "title": "Elbow Extension Deg",
@@ -3153,8 +3215,15 @@
           "type": "integer"
         },
         "technique": {
-          "title": "Technique",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Technique"
         },
         "injury": {
           "title": "Injury",

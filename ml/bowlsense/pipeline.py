@@ -24,9 +24,14 @@ from bowlsense.analysis.legality import assess_legality
 from bowlsense.analysis.noball import detect_no_ball, rough_speed_kmh
 from bowlsense.config import Settings
 from bowlsense.detect.ball import YoloBallDetector, track_ball
-from bowlsense.detect.person import select_bowler, track_at, track_people_in_video
+from bowlsense.detect.person import match_anchor, select_bowler, track_people_in_video
 from bowlsense.detect.selector import load_selector
-from bowlsense.errors import BowlSenseError, InvalidInputError, PhaseDetectionError
+from bowlsense.errors import (
+    BowlSenseError,
+    InvalidInputError,
+    PhaseDetectionError,
+    PoseQualityError,
+)
 from bowlsense.geometry.angles import FloatArray, keypoint_track
 from bowlsense.geometry.body import (
     BowlingArmResult,
@@ -49,6 +54,7 @@ from bowlsense.pose.smoothing import clean_sequence
 from bowlsense.render.clipping import ClipWindow, clip_windows, find_releases, sub_sequence
 from bowlsense.schemas import (
     KEYPOINT_NAMES,
+    AlignmentResult,
     AngleSeries,
     Arm,
     BallTrack,
@@ -139,7 +145,7 @@ def extract_pose(
     pose_json: Path | None = None,
     bowling_arm: Arm | None = None,
     people_out: Path | None = None,
-    bowler_anchor: tuple[int, tuple[float, float, float, float]] | None = None,
+    bowler_anchor: list[tuple[int, tuple[float, float, float, float]]] | None = None,
     slow_motion: float | None = 1.0,
     camera_view: View | None = None,
 ) -> FrontEndResult:
@@ -176,8 +182,8 @@ def extract_pose(
         tracks = track_people_in_video(video, models, settings.detect, info.fps)
         selector_file = models / settings.detect.selector_model
         scorer = load_selector(selector_file) if selector_file.is_file() else None
-        if bowler_anchor is not None:  # the user's pick, by where they were (ids can change)
-            bowler_track_id = track_at(tracks, *bowler_anchor)
+        if bowler_anchor:  # the user's pick, by where they were (ids can change)
+            bowler_track_id = match_anchor(tracks, bowler_anchor)
             if bowler_track_id is None:
                 pick_warning = (
                     "The person you picked couldn't be found again, so the bowler "
@@ -328,7 +334,15 @@ def analyze_delivery(
     legality = assess_legality(
         seq, phases, settings.legality, raw=unsmoothed, popping_crease=popping_crease
     )
-    alignment = assess_alignment(seq, phases, settings.alignment, raw=unsmoothed)
+    try:
+        alignment = assess_alignment(seq, phases, settings.alignment, raw=unsmoothed)
+    except PoseQualityError as err:  # shoulders/hips hidden: report it, don't abort
+        alignment = AlignmentResult(
+            action_type="unknown", shoulder_angle_bfc_deg=None, hip_angle_bfc_deg=None,
+            hip_shoulder_diff_bfc_deg=None, counter_rotation_deg=None,
+            counter_rotation_flagged=None, hip_shoulder_sep_ffc_deg=None,
+            notes=[f"Alignment not measured: {err}"],
+        )  # fmt: skip
     faults = assess_faults(seq, phases, height, settings, raw=unsmoothed)
     features = injury_features(seq, phases, alignment, faults, settings, fatigue_index)
     return DeliveryAnalysis(
@@ -458,7 +472,9 @@ class PipelineOptions(BaseModel):
     backend: str | None = None
     allow_low_fps: bool = False
     bowler_track_id: int | None = None
-    bowler_anchor: tuple[int, tuple[float, float, float, float]] | None = None  # (frame, box)
+    # (frame, box) pairs sampled from the picked person's track: re-matching uses all of them,
+    # so one unlucky frame can't silently drop the user's pick.
+    bowler_anchor: list[tuple[int, tuple[float, float, float, float]]] | None = None
     pose_json: Path | None = None
     bowling_arm: Arm | None = None
     calibration_points: list[list[float]] | None = None

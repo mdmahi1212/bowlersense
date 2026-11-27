@@ -198,7 +198,7 @@ class FaultReport(_Model):
     faults: list[Fault]
     measurements: dict[str, float]
     not_measured: dict[str, str]
-    technique_score: float = Field(ge=0, le=100)
+    technique_score: float | None = Field(default=None, ge=0, le=100)  # None: not measurable
 
 
 class RiskComponent(_Model):
@@ -261,13 +261,27 @@ class LegalityResult(_Model):
     note: str = "2D video screening only. The official ICC test uses 3D motion capture."
     front_foot_no_ball: bool | None = None
     measured: bool = True  # False when no elbow angle could be measured at all
+    release_elbow_deg: float | None = None  # elbow angle at release (180 = straight)
+    most_bent_deg: float | None = None  # most-bent elbow angle the straightening is measured from
+    most_bent_frame: int | None = None
 
     @model_validator(mode="after")
     def _verdict_from_angle(self) -> LegalityResult:
-        """Upgrade old "can't judge" results: the verdict follows the angle, marked unverified.
-        Only when an angle was measured; with none, "can't judge" stays."""
-        if self.verdict == "cannot_judge" and self.measured:
-            flagged = self.elbow_extension_deg > self.threshold_deg
+        """Bring results saved by older versions in line with the current rule: an
+        unverified measurement is never "not legal" (it can't be confirmed), and an old
+        "can't judge" with a measured angle within the limit is "legal (unverified)"."""
+        over = self.elbow_extension_deg > self.threshold_deg
+        if not self.screened and self.measured and over and self.verdict != "cannot_judge":
+            self.flagged = False
+            self.verdict = "cannot_judge"
+            self.verdict_text = (
+                f"Can't confirm: {self.elbow_extension_deg:.1f} deg of straightening was "
+                f"measured (over the {self.threshold_deg:.0f} deg limit), but this clip can't "
+                "be measured reliably, so it is likely the camera angle rather than the arm. "
+                "Re-film side-on at 120+ fps to check."
+            )
+        if self.verdict == "cannot_judge" and self.measured and not over:
+            flagged = False
             word = "Not legal" if flagged else "Legal"
             rel = "more than" if flagged else "within"
             why = self.not_screened_reason or "Unverified: the clip can't be measured reliably."
@@ -390,7 +404,7 @@ class DeliveryMetrics(_Model):
     action_type: str
     legality: LegalityResult
     faults: list[Fault]
-    technique_score: float = Field(ge=0, le=100)
+    technique_score: float | None = Field(default=None, ge=0, le=100)  # None: not measurable
     injury: InjuryRisk
     speed_kmh: float | None = None
     length: str | None = None

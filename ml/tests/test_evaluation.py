@@ -39,6 +39,16 @@ def test_abstentions_lower_coverage_not_accuracy() -> None:
     assert r.accuracy == pytest.approx(1.0)
 
 
+def test_baseline_uses_the_predicted_population() -> None:
+    # accuracy is over the 3 predictable cases, so the majority-class baseline must be too
+    # (2 of 3 are "b"), not over all 4 including the abstention (which would give 2 of 4)
+    r = classification_report(
+        "t", "d", "synthetic", ["a", "a", "b", "b"], ["a", None, "b", "b"], ["a", "b"]
+    )
+    assert r.n == 3 and r.abstained == 1
+    assert r.baseline_accuracy == pytest.approx(2 / 3)
+
+
 def test_never_predicted_class_has_no_precision() -> None:
     r = classification_report("t", "d", "real", ["a", "b"], ["a", "a"], ["a", "b"])
     b = r.per_class[1]

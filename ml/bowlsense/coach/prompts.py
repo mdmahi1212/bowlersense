@@ -44,7 +44,7 @@ class CoachSummary(BaseModel):
     deliveries: int
     view: str
     bowling_arm: str
-    technique_score_mean: float
+    technique_score_mean: float | None
     top_issues: list[IssueSummary]
     legality_flagged: int
     legality_screened: int  # deliveries the clip allowed a trustworthy elbow measurement for
@@ -120,7 +120,17 @@ def summarise_session(
         deliveries=len(deliveries),
         view=view,
         bowling_arm=bowling_arm,
-        technique_score_mean=float(np.mean([d.faults.technique_score for d in deliveries])),
+        technique_score_mean=(
+            float(np.mean(scored))
+            if (
+                scored := [
+                    d.faults.technique_score
+                    for d in deliveries
+                    if d.faults.technique_score is not None
+                ]
+            )
+            else None
+        ),
         top_issues=issues,
         legality_flagged=sum(d.legality.flagged for d in deliveries),
         legality_screened=len(screened),

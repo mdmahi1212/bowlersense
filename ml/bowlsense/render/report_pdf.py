@@ -187,7 +187,11 @@ def build_report(data: ReportInput, path: Path, chart_dir: Path, threshold_deg: 
         summary.append(
             [
                 f"#{d.index + 1}",
-                f"{a.faults.technique_score:.0f} / 100",
+                (
+                    "not measured"
+                    if a.faults.technique_score is None
+                    else f"{a.faults.technique_score:.0f} / 100"
+                ),
                 f"{a.injury.overall:.0f} ({a.injury.band})",
                 (
                     f"{'NOT LEGAL' if leg.flagged else 'LEGAL'}: "

@@ -23,7 +23,7 @@ test("upload a synthetic delivery and see the results", async ({ page }) => {
   await page.getByRole("link", { name: "Details" }).first().click();
   await expect(page.getByRole("heading", { name: /Delivery 1 of 1/ })).toBeVisible();
   await expect(page.getByText("Release loop")).toBeVisible();
-  await expect(page.getByText("Elbow at release")).toBeVisible();
+  await expect(page.getByText("Elbow at release").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Set release here" })).toBeVisible();
   await expect(page.locator("video")).toHaveCount(2); // player + release loop
   await expect(page.getByRole("link", { name: "Export slow-mo MP4" })).toBeVisible();

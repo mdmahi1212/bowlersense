@@ -35,6 +35,7 @@ from bowlsense.device import gpu_status
 from bowlsense.errors import (
     BowlSenseError,
     CalibrationError,
+    ConfigError,
     ModelNotFoundError,
     NotFoundError,
     UnsupportedMediaError,
@@ -64,8 +65,9 @@ from bowlsense.storage import OUTPUTS_DIR, LocalStorage, PathTraversalError, Upl
 from bowlsense.worker import pose_upload_path
 
 log = logging.getLogger(__name__)
-VIDEO_EXTENSIONS = (".mp4", ".mov", ".avi", ".webm")  # .webm: browser recordings
-IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
+# Suffixes that are still images (they go to the image endpoint). Every other suffix the config
+# allows is treated as a video, so what is accepted always comes from ``api.allowed_extensions``.
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png")
 
 
 # --- request / response bodies ------------------------------------------------------------------
@@ -176,7 +178,7 @@ class ProgressDelivery(BaseModel):
 
     delivery_id: str
     idx: int
-    technique: float
+    technique: float | None
     elbow_extension_deg: float
     verdict: str
 
@@ -188,7 +190,7 @@ class ProgressPoint(BaseModel):
     name: str
     day: datetime
     deliveries: int
-    technique: float
+    technique: float | None
     injury: float
     elbow_extension_max: float
     release_height_pct: float | None
@@ -205,6 +207,10 @@ class ProgressOut(BaseModel):
     points: list[ProgressPoint]
     best: ProgressDelivery | None
     worst: ProgressDelivery | None
+
+
+def _technique_text(score: float | None) -> str:
+    return "Technique not measured" if score is None else f"Technique {score:.0f}/100"
 
 
 class ReferencesOut(BaseModel):
@@ -346,6 +352,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the API for ``settings`` (default: the config file)."""
     settings = settings or load_settings()
     state = AppState(settings)
+    # Accept exactly what config/default.yaml (or a local override) lists, split by kind.
+    allowed_ext = settings.api.allowed_extensions
+    image_ext = tuple(e for e in allowed_ext if e in IMAGE_SUFFIXES)
+    video_ext = tuple(e for e in allowed_ext if e not in IMAGE_SUFFIXES)
+    if not image_ext or not video_ext:
+        raise ConfigError(
+            "api.allowed_extensions must list at least one video suffix and one image suffix "
+            f"(images: {', '.join(IMAGE_SUFFIXES)}); got {list(allowed_ext)}"
+        )
     app = FastAPI(title="BowlSense", version=__version__, docs_url="/docs", redoc_url=None)
     app.state.bowlsense = state
     web = int(os.environ.get("BOWLSENSE_WEB_PORT", settings.server.web_port))
@@ -586,7 +601,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     name=rec.original_name or rec.id[:8],
                     day=rec.recorded_at or rec.created_at,
                     deliveries=len(ds),
-                    technique=float(np.mean([d.technique_score for d in ds])),
+                    technique=mean([d.technique_score for d in ds]),
                     injury=float(np.mean([d.injury.overall for d in ds])),
                     elbow_extension_max=max(d.legality.elbow_extension_deg for d in ds),
                     release_height_pct=mean([d.release_height_pct for d in ds]),
@@ -607,12 +622,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
             )
         points.sort(key=lambda p: p.day)
-        every = [it for p in points for it in p.items]
+        every = [it for p in points for it in p.items if it.technique is not None]
         return ProgressOut(
             bowler_id=bowler_id,
             points=points,
-            best=max(every, key=lambda it: it.technique, default=None),
-            worst=min(every, key=lambda it: it.technique, default=None),
+            best=max(every, key=lambda it: it.technique or 0.0, default=None),
+            worst=min(every, key=lambda it: it.technique or 0.0, default=None),
         )
 
     # --- sessions -------------------------------------------------------------------------
@@ -647,12 +662,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Store the upload as ``raw/<uuid>.<ext>`` (streamed in chunks) and queue analysis."""
         name = file.filename or ""
         suffix = Path(name).suffix.lower()
-        if suffix in IMAGE_EXTENSIONS:
+        if suffix in image_ext:
             raise HTTPException(415, "Images are analysed with POST /analyze/image.")
         if bowler_id:
             state.repo.get_bowler(bowler_id)
         max_bytes = settings.api.max_upload_mb * 1024 * 1024
-        rel = state.storage.save_upload(file.file, name, VIDEO_EXTENSIONS, max_bytes)
+        rel = state.storage.save_upload(file.file, name, video_ext, max_bytes)
         if suffix == ".webm" or capture_fps:  # an in-app recording: make it constant-rate MP4
             src = state.storage.resolve(rel)
             try:
@@ -781,8 +796,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if body.track_id not in {p.track_id for p in people.people}:
             raise HTTPException(422, f"Track {body.track_id} isn't one of this video's people.")
         person = next(p for p in people.people if p.track_id == body.track_id)
-        mid = len(person.frames) // 2  # remember *where* they were: ids change on re-tracking
-        anchor = [person.frames[mid], list(person.boxes[mid])]
+        # remember *where* they were (ids change on re-tracking): sample the whole track
+        step = max(1, len(person.frames) // 12)
+        sampled = person.frames[::step]
+        anchor = [(f, list(person.boxes[person.frames.index(f)])) for f in sampled]
         options = {**(session.options or {}), "bowler_anchor": anchor}
         options.pop("bowler_track_id", None)
         options.pop("reuse_pose", None)  # new person: pose must be estimated again
@@ -869,7 +886,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> ImageAnalysis:
         """Image mode (synchronous): pose on one photo and the single-frame posture checks."""
         max_bytes = settings.api.max_upload_mb * 1024 * 1024
-        rel = state.storage.save_upload(file.file, file.filename or "", IMAGE_EXTENSIONS, max_bytes)
+        rel = state.storage.save_upload(file.file, file.filename or "", image_ext, max_bytes)
         photo = state.storage.resolve(rel)
         image_id = photo.stem
         out = state.storage.resolve(f"{OUTPUTS_DIR}/images/{image_id}", within=OUTPUTS_DIR)
@@ -951,14 +968,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if result is None or not result.deliveries or not (out_dir / "pose.json").is_file():
             raise HTTPException(409, "This session has no analysed deliveries to make a reel from.")
         ds = result.deliveries
-        best = max(ds, key=lambda d: d.technique_score)
-        worst = min(ds, key=lambda d: d.technique_score)
+        scored = [d for d in ds if d.technique_score is not None] or ds
+        best = max(scored, key=lambda d: d.technique_score or 0.0)
+        worst = min(scored, key=lambda d: d.technique_score or 0.0)
         picks = [(best, f"Best delivery: #{best.delivery_idx + 1}",
-                  f"Technique {best.technique_score:.0f}/100")]  # fmt: skip
+                  _technique_text(best.technique_score))]  # fmt: skip
         if worst.delivery_idx != best.delivery_idx:
             names = ", ".join(f.name for f in worst.faults[:2]) or "no faults flagged"
             picks.append((worst, f"Most to work on: #{worst.delivery_idx + 1}",
-                           f"Technique {worst.technique_score:.0f}/100 - {names}"))  # fmt: skip
+                           f"{_technique_text(worst.technique_score)} - {names}"))  # fmt: skip
         key = "_".join(f"{d.delivery_idx}f{d.clip_start + d.phases.release}" for d, _, _ in picks)
         target = out_dir / "clips" / f"reel_{key}.mp4"
         if not target.is_file():

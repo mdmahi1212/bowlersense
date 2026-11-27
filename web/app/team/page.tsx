@@ -66,7 +66,10 @@ export default function TeamPage() {
                   const pts = r.progress?.points ?? [];
                   const last = pts[pts.length - 1];
                   const prev = pts[pts.length - 2];
-                  const trend = last && prev ? last.technique - prev.technique : null;
+                  const trend =
+                    last?.technique != null && prev?.technique != null
+                      ? last.technique - prev.technique
+                      : null;
                   const band = last ? bandStyle[bandOf(last.injury)] : null;
                   const acwr = r.workload?.latest?.acwr ?? null;
                   return (

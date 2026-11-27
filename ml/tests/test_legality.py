@@ -240,7 +240,9 @@ def test_untrustworthy_clips_are_unverified() -> None:
         assert not res.screened and res.confidence == "low"
         assert res.not_screened_reason is not None and needle in res.not_screened_reason
         assert res.note.startswith(ICC_NOTE) and "Unverified" in res.note
-        assert res.verdict in ("legal", "not_legal") and "Unverified:" in res.verdict_text
+        # a 22 deg throw on an untrustworthy clip is never called "not legal": can't confirm
+        assert res.verdict == "cannot_judge" and not res.flagged and res.measured
+        assert res.verdict_text.startswith("Can't confirm:") and needle in res.verdict_text
 
     leg = s.legality
     check(seq, r.phases, leg.model_copy(update={"screen_min_fps": 200.0}), "fps")
@@ -258,7 +260,7 @@ def test_untrustworthy_clips_are_unverified() -> None:
     assert impossible.verdict == "cannot_judge" and not impossible.measured  # tracking error
 
 
-def test_verdict_always_follows_the_angle() -> None:
+def test_unverified_clips_are_never_called_illegal() -> None:
     s = load_settings()
     for ext, verdict in ((8.0, "legal"), (22.0, "not_legal")):
         r = generate(SynthParams(elbow_extension_deg=ext, fps=120.0))
@@ -269,7 +271,25 @@ def test_verdict_always_follows_the_angle() -> None:
     r = generate(SynthParams(elbow_extension_deg=22.0, fps=120.0))
     seq = clean_sequence(r.sequence, s.pose).model_copy(update={"view": "front"})
     res = assess_legality(seq, r.phases, s.legality)
-    # an untrustworthy clip still gets a verdict from the angle, marked unverified
-    assert res.verdict == "not_legal" and res.flagged and not res.screened
-    assert res.verdict_text.startswith("Not legal:") and "Unverified:" in res.verdict_text
-    assert "side-on" in res.verdict_text
+    # front-on: over the limit can't be confirmed (likely the camera angle), never "not legal"
+    assert res.verdict == "cannot_judge" and not res.flagged and not res.screened
+    assert res.verdict_text.startswith("Can't confirm:") and "side-on" in res.verdict_text
+    legal = generate(SynthParams(elbow_extension_deg=8.0, fps=120.0))
+    seq = clean_sequence(legal.sequence, s.pose).model_copy(update={"view": "front"})
+    res = assess_legality(seq, legal.phases, s.legality)
+    assert res.verdict == "legal" and "Unverified:" in res.verdict_text  # within: still legal
+
+
+def test_saved_unverified_not_legal_is_upgraded_to_cant_confirm() -> None:
+    from bowlsense.schemas import LegalityResult
+
+    old = LegalityResult(
+        elbow_extension_deg=18.2, threshold_deg=15.0, flagged=True, screened=False,
+        verdict="not_legal", verdict_text="Not legal: ...", confidence="low",
+    )  # fmt: skip
+    assert old.verdict == "cannot_judge" and not old.flagged
+    ok = LegalityResult(
+        elbow_extension_deg=18.2, threshold_deg=15.0, flagged=True, screened=True,
+        verdict="not_legal", verdict_text="Not legal: ...", confidence="high",
+    )  # fmt: skip
+    assert ok.verdict == "not_legal" and ok.flagged  # verified measurements are kept

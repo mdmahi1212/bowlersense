@@ -74,6 +74,10 @@ def _knee_collapse(c: FaultContext) -> Measurement:
     The knee changes sharply at foot strike and keeps bending after release, so smoothed
     keypoints would leak both into the window. Angles come from the unsmoothed track (when
     given) and a low-order polynomial is fitted strictly inside [FFC, release].
+
+    Raises:
+        PoseQualityError: if either event is invisible, or the fitted change is larger than
+            ``faults.knee_max_plausible_deg`` (a wrong contact/release pair, not a collapse).
     """
     p = c.phases
     src = c.raw if c.raw is not None else c.seq
@@ -90,7 +94,19 @@ def _knee_collapse(c: FaultContext) -> Measurement:
     coeffs = np.polyfit(t[ok] - p.ffc, seg[ok], degree)
     at_ffc = float(np.polyval(coeffs, 0.0))
     at_rel = float(np.polyval(coeffs, float(p.release - p.ffc)))
-    return at_ffc - at_rel, [p.ffc, p.release]
+    change = at_ffc - at_rel
+    # A knee cannot flex or extend this far in the tenth of a second between contact and
+    # release. A bigger change means the contact or release frame is wrong and the window
+    # spans the run-up or follow-through instead; reporting it would contradict the knee
+    # angles shown for the same delivery.
+    limit = c.settings.faults.knee_max_plausible_deg
+    if abs(change) > limit:
+        raise PoseQualityError(
+            f"front knee appears to change {change:+.0f} deg between front-foot contact and "
+            f"release (more than {limit:.0f} deg either way is not physical), so the contact or "
+            "release frame is probably wrong; knee collapse not measured"
+        )
+    return change, [p.ffc, p.release]
 
 
 def stride_pct(c: FaultContext) -> Measurement:
@@ -398,15 +414,14 @@ def assess_faults(
                 explanation=spec.explain(value, threshold),
             )
         )
-    if total_weight == 0:
-        raise PoseQualityError(
-            "No technique fault could be measured from this clip; check that the bowler's "
-            "whole body is visible through the delivery stride."
-        )
-    score = 100.0 - weighted / total_weight
+    # nothing measurable (body not visible through the stride): report it, don't abort the
+    # whole analysis; the score is "not measured" rather than a made-up number
+    score = (
+        float(np.clip(100.0 - weighted / total_weight, 0.0, 100.0)) if total_weight > 0 else None
+    )
     return FaultReport(
         faults=faults,
         measurements=measurements,
         not_measured=not_measured,
-        technique_score=float(np.clip(score, 0.0, 100.0)),
+        technique_score=score,
     )

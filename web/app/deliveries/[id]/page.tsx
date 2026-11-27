@@ -437,7 +437,14 @@ function Workspace({
             <Kv k="Elbow straightening" v={fmt(d.legality.elbow_extension_deg, 1, "°")} />
             <Kv k="Release height" v={fmt(d.release_height_pct, 0, "% of height")} />
             <Kv k="Arm speed" v={fmt(bm.get("arm_angular_velocity"), 0, "°/s")} />
-            <Kv k="Technique" v={`${d.technique_score.toFixed(0)} / 100`} />
+            <Kv
+              k="Technique"
+              v={
+                d.technique_score == null
+                  ? "not measurable"
+                  : `${d.technique_score.toFixed(0)} / 100`
+              }
+            />
             <Kv
               k="Ball speed"
               v={
@@ -490,12 +497,45 @@ function Workspace({
                 {!d.legality.screened && d.legality.not_screened_reason && (
                   <p className="border-l-2 border-warn/60 pl-3 text-sm text-muted">
                     <span className="text-warn">Why it&apos;s not certain: </span>
-                    {d.legality.not_screened_reason.replace(/^Unverified:\s*/, "")} The verdict is
-                    read straight from the angle, so treat it as a guide and re-film side-on at 120+
-                    fps to confirm.
+                    {d.legality.not_screened_reason.replace(
+                      /^(Unverified|Not measured):\s*/,
+                      "",
+                    )}{" "}
+                    An unreliable measurement can say &ldquo;legal (unverified)&rdquo; but never
+                    &ldquo;not legal&rdquo;. Re-film side-on at 120+ fps to confirm.
                   </p>
                 )}
+                {d.legality.release_elbow_deg != null && d.legality.most_bent_deg != null && (
+                  <div className="border-y border-border py-3 text-sm">
+                    <p className="kicker mb-2">How the verdict is measured</p>
+                    <p className="leading-relaxed">
+                      The rule is about how much the arm <b>straightens</b>, not how straight it is
+                      at release. The elbow was most bent at{" "}
+                      <button
+                        type="button"
+                        onClick={() => jump(d.legality.most_bent_frame ?? d.phases.arm_horizontal)}
+                        className="tabular text-accent underline-offset-2 hover:underline"
+                      >
+                        {d.legality.most_bent_deg.toFixed(0)}° (frame {d.legality.most_bent_frame})
+                      </button>{" "}
+                      and reached{" "}
+                      <button
+                        type="button"
+                        onClick={() => jump(d.phases.release)}
+                        className="tabular text-accent underline-offset-2 hover:underline"
+                      >
+                        {d.legality.release_elbow_deg.toFixed(0)}° at release
+                      </button>
+                      : it straightened{" "}
+                      <b className="tabular">{d.legality.elbow_extension_deg.toFixed(1)}°</b>{" "}
+                      against the {d.legality.threshold_deg.toFixed(0)}° limit. Click either angle
+                      to check that frame yourself.
+                    </p>
+                  </div>
+                )}
                 <dl className="divide-y divide-border border-y border-border text-sm">
+                  <Kv k="Elbow at release" v={fmt(d.legality.release_elbow_deg, 0, "°")} />
+                  <Kv k="Most bent before release" v={fmt(d.legality.most_bent_deg, 0, "°")} />
                   <Kv k="Measured straightening" v={fmt(d.legality.elbow_extension_deg, 1, "°")} />
                   <Kv
                     k="Front-foot no-ball"

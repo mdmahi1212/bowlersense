@@ -65,7 +65,7 @@ class Worker:
             allow_low_fps=bool(opts.get("allow_low_fps", False)),
             bowler_track_id=opts.get("bowler_track_id"),
             bowler_anchor=(
-                (int(opts["bowler_anchor"][0]), tuple(opts["bowler_anchor"][1]))
+                [(int(f), tuple(b)) for f, b in opts["bowler_anchor"]]
                 if opts.get("bowler_anchor")
                 else None
             ),

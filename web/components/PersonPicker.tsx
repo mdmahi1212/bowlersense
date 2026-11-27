@@ -79,10 +79,24 @@ function Picker({
   const stroke = people.width / 300;
   return (
     <div className="space-y-3 text-sm">
-      <p>
-        Move the slider to a frame where the bowler is clearly visible, click their box, then
-        re-run. The analysis then follows that person.
-      </p>
+      {people.chosen_by === "user" ? (
+        <p>
+          Following person #{people.chosen_track_id} (your choice). To follow someone else, select
+          their box below and re-run.
+        </p>
+      ) : (
+        <p>
+          The bowler was detected automatically — person #{people.chosen_track_id}, outlined orange.
+          If that is the right person, you&apos;re done: close this picker.
+        </p>
+      )}
+      <details className="text-muted">
+        <summary className="cursor-pointer text-accent">Wrong person? How to re-pick</summary>
+        <p className="mt-2">
+          Move the slider to a frame where the bowler is clearly visible, click their box, then
+          re-run. The analysis then follows that person.
+        </p>
+      </details>
       <div className="relative overflow-hidden border border-border bg-black">
         <video
           ref={video}

@@ -141,7 +141,12 @@ def template_report(summary: CoachSummary) -> str:
     if s.legality_screened < s.deliveries:
         verdict += ", unverified"
     lines = [
-        f"Technique {s.technique_score_mean:.0f}/100 over {s.deliveries} "
+        (
+            f"Technique {s.technique_score_mean:.0f}/100"
+            if s.technique_score_mean is not None
+            else "Technique not measurable (body not fully visible)"
+        )
+        + f" over {s.deliveries} "
         f"deliver{'y' if s.deliveries == 1 else 'ies'}. Legality: {verdict}, most elbow "
         f"straightening {s.legality_max_extension_deg:.1f} deg (limit "
         f"{s.legality_threshold_deg:.0f}). Injury load {s.injury_overall_mean:.0f}/100 "

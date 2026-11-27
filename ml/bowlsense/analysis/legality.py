@@ -54,6 +54,33 @@ def elbow_angles(seq: PoseSequence) -> FloatArray:
     return joint_angle(*(keypoint_track(seq, n) for n in names))
 
 
+def foreshortened(seq: PoseSequence, min_ratio: float) -> FloatArray:
+    """Per frame: True where the bowling upper arm or forearm looks shorter on screen than
+    ``min_ratio`` of its normal (95th-percentile) length, i.e. it points towards or away from
+    the camera. A 2D elbow angle there is unreliable: the arm *looks* bent when it isn't."""
+    arm = seq.bowling_arm
+    sh, el, wr = (
+        keypoint_track(seq, joint(arm, "bowling", p)) for p in ("shoulder", "elbow", "wrist")
+    )
+    upper = np.linalg.norm(el - sh, axis=1)
+    fore = np.linalg.norm(wr - el, axis=1)
+    out = np.zeros(len(seq.frames), dtype=bool)
+    for seg in (upper, fore):
+        if np.isfinite(seg).sum() < 3:
+            continue
+        normal = float(np.nanpercentile(seg, 95))
+        if normal > 0:
+            out |= np.nan_to_num(seg / normal, nan=1.0) < min_ratio
+    return out
+
+
+def reliable_elbow_angles(seq: PoseSequence, settings: LegalitySettings) -> FloatArray:
+    """Elbow angles with the foreshortened frames removed (``NaN``), so a single frame where
+    the arm points at the camera can't fake a bend and a "straightening"."""
+    angles = elbow_angles(seq)
+    return np.where(foreshortened(seq, settings.min_segment_ratio), np.nan, angles)
+
+
 def elbow_extension(angles: FloatArray, arm_horizontal: int, release: int) -> float:
     """How much the arm straightens between arm-horizontal and release.
 
@@ -208,9 +235,16 @@ def legality_verdict(
 ) -> tuple[Literal["legal", "not_legal", "cannot_judge"], str]:
     """The plain-language verdict for one delivery (2D screening, not the ICC test).
 
-    The verdict always follows the measured angle (<= limit legal, > limit not legal). When
-    the clip can't support a trustworthy measurement, the text says the verdict is unverified
-    and why."""
+    A trustworthy measurement gives legal (<= limit) or not legal (> limit). An untrustworthy
+    one (``problems``: camera angle, frame rate, ...) can still say "legal (unverified)", but
+    never "not legal": over the limit it says it can't confirm, because the camera, not the
+    arm, is the likely cause. A bowler is never called illegal on an unreliable measurement."""
+    if problems and flagged:
+        return "cannot_judge", (
+            f"Can't confirm: {extension:.1f} deg of straightening was measured (over the "
+            f"{limit:.0f} deg limit), but " + "; ".join(problems) + ", so it is likely the "
+            "camera angle rather than the arm. Re-film side-on at 120+ fps to check."
+        )
     if flagged:
         text = (
             f"Not legal: the elbow straightened {extension:.1f} deg, more than the {limit:.0f} deg "
@@ -247,7 +281,8 @@ def assess_legality(
     not screened: the verdict still follows the angle, but ``screened`` is False and the
     text says why it is unverified; see ``screening_problems``.
     """
-    angles = elbow_angles(raw if raw is not None else seq)
+    measured_seq = raw if raw is not None else seq
+    angles = reliable_elbow_angles(measured_seq, settings)
     estimated_ah = not _arm_horizontal_plausible(seq, phases, settings)
     if estimated_ah:  # use a fixed window before release instead of an impossible AH
         ah = max(0, phases.release - max(2, round(settings.fallback_window_s * seq.fps)))
@@ -294,6 +329,28 @@ def assess_legality(
         note += " " + reason
         confidence = "low"
     limit = settings.elbow_extension_threshold_deg
+    lo = max(0, phases.release - 2)
+    at_release = angles[lo : phases.release + 3]
+    release_deg = float(np.nanmedian(at_release)) if np.isfinite(at_release).any() else None
+    if release_deg is not None and release_deg < settings.min_release_elbow_deg:
+        return LegalityResult(
+            elbow_extension_deg=extension,
+            threshold_deg=limit,
+            flagged=False,
+            screened=False,
+            measured=False,
+            verdict="cannot_judge",
+            verdict_text=(
+                f"Can't judge: the elbow measures {release_deg:.0f} deg at release, but a "
+                "bowling arm is almost straight there, so the arm wasn't tracked correctly in "
+                "this clip (often the camera angle). Film side-on with the arm clearly in view."
+            ),
+            not_screened_reason=reason,
+            confidence="low",
+            note=note,
+            front_foot_no_ball=None,
+            release_elbow_deg=release_deg,
+        )
     if extension > settings.screen_max_plausible_deg:  # no elbow does that: a tracking error
         return LegalityResult(
             elbow_extension_deg=extension,
@@ -312,9 +369,15 @@ def assess_legality(
             note=note,
             front_foot_no_ball=None,
         )
-    flagged = extension > limit
-    verdict, verdict_text = legality_verdict(extension, limit, flagged, problems)
+    verdict, verdict_text = legality_verdict(extension, limit, extension > limit, problems)
+    flagged = verdict == "not_legal"  # only a verified measurement is flagged
+    win = fitted[phases.arm_horizontal : phases.release + 1]
+    k = int(np.nanargmax(win)) if np.isfinite(win).any() else 0
+    bent = int(np.nanargmin(win[: k + 1])) if np.isfinite(win[: k + 1]).any() else 0
     return LegalityResult(
+        release_elbow_deg=release_deg,
+        most_bent_deg=float(win[bent]) if np.isfinite(win[bent]) else None,
+        most_bent_frame=phases.arm_horizontal + bent,
         elbow_extension_deg=extension,
         threshold_deg=limit,
         flagged=flagged,

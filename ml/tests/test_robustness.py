@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from bowlsense.analysis.legality import assess_legality
 from bowlsense.config import load_settings
-from bowlsense.detect.person import PersonTrack, stitch_tracks, track_at
+from bowlsense.detect.person import PersonTrack, match_anchor, stitch_tracks, track_at
 from bowlsense.phases.ball_release import release_from_distances
 from bowlsense.pipeline import cut_off_warnings
 from bowlsense.pose.smoothing import clean_sequence
@@ -68,3 +68,48 @@ def test_impossible_elbow_reading_cannot_be_judged() -> None:
     res = assess_legality(seq, r.phases, leg)
     assert res.verdict == "cannot_judge" and not res.flagged and not res.measured
     assert "more than an elbow can straighten" in res.verdict_text
+
+
+def test_hidden_shoulders_in_runup_do_not_abort_the_analysis() -> None:
+    """A clip where the shoulders are never seen in the run-up still analyses: alignment and
+    the rotation driver are "not measured" instead of failing the whole delivery."""
+    from bowlsense.pipeline import analyze_delivery
+
+    s = load_settings()
+    r = generate(SynthParams(fps=120, view="front"))
+    cut = r.phases.bfc
+    frames = [
+        f.model_copy(update={"keypoints": {
+            k: (None if i < cut and k.endswith("shoulder") else v) for k, v in f.keypoints.items()
+        }})
+        for i, f in enumerate(r.sequence.frames)
+    ]  # fmt: skip
+    seq = r.sequence.model_copy(update={"frames": frames})
+    d = analyze_delivery(seq, s)  # must not raise
+    assert d.injury.overall >= 0 and d.legality.verdict in ("legal", "not_legal", "cannot_judge")
+
+
+def test_unmeasurable_technique_is_none_not_an_error() -> None:
+    from bowlsense.analysis.faults import assess_faults
+
+    s = load_settings()
+    r = generate(SynthParams(fps=120))
+    seq = clean_sequence(r.sequence, s.pose)
+    empty = seq.model_copy(update={"frames": [
+        f.model_copy(update={"keypoints": dict.fromkeys(f.keypoints)}) for f in seq.frames
+    ]})  # fmt: skip
+    rep = assess_faults(empty, r.phases, 300.0, s)
+    assert rep.technique_score is None and rep.faults == [] and rep.not_measured
+
+
+def test_match_anchor_survives_one_bad_frame() -> None:
+    """A pick matched over several sampled frames: one missed anchor must not drop it."""
+    tracks = [_track(7, range(0, 200), 100, 95), _track(9, range(0, 200), 700, 95)]
+    # person 9's box overlaps nothing: no match at all
+    assert match_anchor(tracks, [(f, (1200, 100, 1295, 500)) for f in (0, 50, 100)]) is None
+    # mostly-good anchors with one off-frame still resolve to track 7
+    good = [(f, (150, 100, 245, 500)) for f in (0, 50, 100, 150)]
+    assert match_anchor(tracks, good) == 7
+    # a mixed bag: three anchors on 7 and one that only overlaps 9 wins on votes
+    mixed = [*good, (50, (750, 100, 845, 500))]
+    assert match_anchor(tracks, mixed) == 7

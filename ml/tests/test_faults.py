@@ -127,13 +127,32 @@ def test_clean_action_scores_100() -> None:
     assert rep.faults == [] and rep.technique_score == 100.0
 
 
+def test_impossible_knee_flexion_is_not_reported() -> None:
+    """A wrong contact/release pair can make the knee 'flex' through the whole leg cycle. That
+    is a phase error, so the value must be "not measured", never a 90+ deg collapse that
+    contradicts the knee angles shown on the same page."""
+    s = _settings()
+    r = generate(SynthParams(height_px=540.0))
+    seq = clean_sequence(r.sequence, s.pose)
+    raw = clean_sequence(r.sequence, s.pose, smooth=False)
+    height = estimate_height_px(seq, s.body).height_px
+    phases = detect_phases(seq, height, s.phases, raw=raw)
+    back = round(0.3 * seq.fps)  # both events 0.3 s early: the window covers the run-up
+    wrong = phases.model_copy(
+        update={"ffc": max(0, phases.ffc - back), "release": max(0, phases.release - back)}
+    )
+    rep = assess_faults(seq, wrong, height, s, raw=raw)
+    assert "KNEE_COLLAPSE" not in rep.measurements
+    assert "not physical" in rep.not_measured["KNEE_COLLAPSE"]
+
+
 def test_technique_score_is_weighted_mean_severity() -> None:
     rep, _ = _report(knee_flex_change_deg=32.0, stride_pct=98.0, runup_decel_pct=28.0)
     w = _settings().faults.weights
     total = sum(w[c] for c in rep.measurements)
     expected = 100.0 - sum(w[f.code] * f.severity for f in rep.faults) / total
     assert rep.technique_score == pytest.approx(expected)
-    assert rep.technique_score < 100.0
+    assert rep.technique_score is not None and rep.technique_score < 100.0
 
 
 def test_missing_keypoints_go_to_not_measured() -> None:

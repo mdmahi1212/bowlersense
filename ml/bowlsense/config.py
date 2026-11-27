@@ -188,6 +188,8 @@ class LegalitySettings(_Section):
     screen_max_window_s: float = Field(gt=0)
     fallback_window_s: float = Field(gt=0)
     screen_max_plausible_deg: float = Field(gt=0)
+    min_segment_ratio: float = Field(default=0.75, gt=0, le=1)
+    min_release_elbow_deg: float = Field(default=140.0, ge=0, le=180)
 
 
 class AlignmentSettings(_Section):
@@ -223,6 +225,7 @@ class FaultSettings(_Section):
     runup_final_window_s: float = Field(gt=0)
     runup_speed_smooth_s: float = Field(gt=0)
     knee_fit_degree: int = Field(ge=1, le=4)
+    knee_max_plausible_deg: float = Field(default=60.0, gt=0, le=180)
     chain_window_after_release_s: float = Field(gt=0)
     severity_full: dict[str, float]
     weights: dict[str, float]

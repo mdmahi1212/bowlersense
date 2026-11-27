@@ -97,6 +97,8 @@ legality:
   screen_max_window_s: 0.3    # arm-horizontal -> release takes ~0.05-0.15 s in real bowling...
   fallback_window_s: 0.08     # ...so when AH is impossible, measure this long before release
   screen_max_plausible_deg: 45  # more elbow straightening than this is a tracking error
+  min_segment_ratio: 0.75       # ignore frames where an arm segment looks <75% of its length (pointing at the camera)
+  min_release_elbow_deg: 140    # an elbow under this at release is a tracking error, not a bowling arm
 alignment:
   mixed_threshold_deg: 30
   counter_rotation_flag_deg: 30
@@ -118,6 +120,7 @@ faults:
   runup_final_window_s: 1.5   # "final 3 strides" before BFC
   runup_speed_smooth_s: 0.1   # hip-speed derivative window for the run-up deceleration check
   knee_fit_degree: 2          # knee angle fitted on the raw track strictly inside FFC..release
+  knee_max_plausible_deg: 60  # more flexion than this between FFC and release is a phase/tracking error
   chain_window_after_release_s: 0.1
   # Where severity reaches 100. Faults not listed ramp from threshold to 2x threshold;
   # "too low" faults (and zero thresholds) need an explicit point.
@@ -203,7 +206,7 @@ jobs:
   max_attempts: 3       # first try + 2 retries
 api:
   max_upload_mb: 500
-  allowed_extensions: [".mp4", ".mov", ".avi", ".jpg", ".jpeg", ".png"]
+  allowed_extensions: [".mp4", ".mov", ".avi", ".webm", ".jpg", ".jpeg", ".png"]  # .webm: in-app recordings
 render:
   ffmpeg_preset: veryfast
   crf: 23                    # H.264 quality (lower = better, bigger)

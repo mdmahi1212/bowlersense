@@ -24,6 +24,7 @@ import numpy as np
 
 from bowlsense.analysis.alignment import FRONTAL_VIEWS, full_width, yaw_series
 from bowlsense.config import InjurySettings, Settings
+from bowlsense.errors import PoseQualityError
 from bowlsense.geometry.angles import keypoint_track, segment_angle
 from bowlsense.geometry.body import joint
 from bowlsense.pose.smoothing import savgol_derivative
@@ -186,7 +187,10 @@ def trunk_rotation_speed_deg_s(
     """Peak shoulder-line rotation speed (deg/s) from BFC to release, front/behind view."""
     if seq.view not in FRONTAL_VIEWS:
         return None
-    full = full_width(seq, phases, "shoulder", settings.alignment.width_calib_top_frac)
+    try:
+        full = full_width(seq, phases, "shoulder", settings.alignment.width_calib_top_frac)
+    except PoseQualityError:  # shoulders hidden in the run-up: this driver isn't measurable
+        return None
     rate = savgol_derivative(
         yaw_series(seq, "shoulder", full), seq.fps, settings.pose.savgol_window_s
     )
