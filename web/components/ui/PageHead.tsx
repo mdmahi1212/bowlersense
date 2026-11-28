@@ -18,7 +18,7 @@ export function PageHead({
       <div className="min-w-0 max-w-3xl">
         {kicker && <p className="eyebrow rise mb-3">{kicker}</p>}
         <h1
-          className="rise font-heading text-[40px] leading-[1.05] md:text-[48px]"
+          className="rise font-heading text-[44px] uppercase leading-[0.98] md:text-[58px]"
           style={{ "--i": 1 } as React.CSSProperties}
         >
           {title}

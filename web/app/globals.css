@@ -1,5 +1,64 @@
 @import "tailwindcss";
 
+/* Fonts bundled in public/fonts (SIL Open Font License, see OFL-*.txt there): Barlow for text,
+   Barlow Condensed for titles and numbers, JetBrains Mono for labels. Nothing loads from the web. */
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/barlow-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/barlow-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/barlow-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/barlow-700.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/barlow-condensed-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/barlow-condensed-700.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("/fonts/barlow-condensed-800.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono.woff2") format("woff2");
+}
+
 /* BowlSense design system, matched to the project deck:
    ink-green night (#0D1714), cream paper (#F2EEE4), lime signal (#C8F04A), ball red (#E0472E).
    Dark is the default; "paper" is the light alternative. Risk colours are always paired with
@@ -72,11 +131,10 @@
   --color-warn: var(--warn);
   --color-bad: var(--bad);
   --color-plate: var(--plate);
-  --font-sans:
-    "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, -apple-system, Roboto, sans-serif;
-  --font-heading: "Segoe UI Variable Display", "Segoe UI", "Inter", system-ui, sans-serif;
-  --font-display: "Barlow Condensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", "SF Mono", Consolas, monospace;
+  --font-sans: "Barlow", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font-heading: "Barlow Condensed", "Bahnschrift", "Arial Narrow", sans-serif;
+  --font-display: "Barlow Condensed", "Bahnschrift", "Arial Narrow", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
 }
 
 html {
@@ -91,7 +149,7 @@ body {
   background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 15.5px;
 }
 
 /* faint measuring grid behind everything, like the deck and the analysis HUD */
@@ -115,7 +173,6 @@ body > * {
 /* condensed display face (Bahnschrift's condensed width when Barlow Condensed isn't installed) */
 .font-display {
   font-family: var(--font-display);
-  font-stretch: 75%;
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -123,14 +180,13 @@ body > * {
 /* page and section titles: tight, modern sans */
 .font-heading {
   font-family: var(--font-heading);
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
 /* uppercase condensed titles, as on the deck */
 .title-caps {
   font-family: var(--font-display);
-  font-stretch: 75%;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.005em;
