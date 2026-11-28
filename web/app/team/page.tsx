@@ -46,10 +46,10 @@ export default function TeamPage() {
         </Empty>
       )}
       {team.data && team.data.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="panel overflow-x-auto p-2">
           <table className="w-full min-w-[760px] text-left">
             <thead>
-              <tr className="kicker border-b border-foreground">
+              <tr className="kicker border-b border-border-strong">
                 <th className="py-3 font-semibold">Bowler</th>
                 <th className="py-3 font-semibold">Last session</th>
                 <th className="py-3 text-right font-semibold">Technique</th>

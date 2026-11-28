@@ -96,7 +96,7 @@ export function DrillPlanPanel({ bowlerId }: { bowlerId: string }) {
             key={w}
             data-reveal
             style={{ "--d": `${w * 70}ms` } as React.CSSProperties}
-            className="border-t border-foreground pt-3"
+            className="border-t border-border-strong pt-3"
           >
             <p className="font-display text-xl">Week {w}</p>
             {p.sessions.map((s, si) =>
@@ -158,7 +158,7 @@ export function GoalsPanel({
     save([...goals, { metric, op, target: t, label: "" }]);
   }
   const pts = progress?.points ?? [];
-  const input = "border-b border-foreground/60 bg-transparent py-1.5 outline-none";
+  const input = "border-b border-border-strong bg-transparent py-1.5 outline-none";
 
   return (
     <div className="space-y-6">

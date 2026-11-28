@@ -7,7 +7,7 @@ import { ImageAnalysisPanel } from "@/components/ImageAnalysisPanel";
 import { WebcamRecorder } from "@/components/WebcamRecorder";
 import { UploadDropzone, isImage } from "@/components/UploadDropzone";
 import { Button } from "@/components/ui/Button";
-import { CameraSetup } from "@/components/art/Figures";
+import { FilmingPlan } from "@/components/FilmingPlan";
 import { PageHead } from "@/components/ui/PageHead";
 import { ErrorBox } from "@/components/ui/States";
 import { errorText, uploadSession } from "@/lib/api";
@@ -90,10 +90,9 @@ export default function UploadPage() {
   const uploading = progress !== null;
   const photo = file !== null && isImage(file);
   const select =
-    "w-full border-b border-foreground/60 bg-transparent py-2 outline-none focus:border-accent";
+    "w-full border-b border-border-strong bg-transparent py-2 outline-none focus:border-accent";
   return (
     <div className="grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-      <Ticker />
       <section>
         <PageHead
           kicker="New analysis"
@@ -149,7 +148,7 @@ export default function UploadPage() {
             <ImageAnalysisPanel key={file.name + file.size} file={file} />
           </div>
         )}
-        <div className={photo ? "hidden" : "mt-10 space-y-8"}>
+        <div className={photo ? "hidden" : "mt-8 space-y-4"}>
           <Step n="01" title="Who is bowling?">
             <BowlerPicker value={bowlerId} onChange={setBowlerId} />
           </Step>
@@ -261,7 +260,7 @@ export default function UploadPage() {
             )}
           </Step>
           {error && <ErrorBox error={error} />}
-          <div className="flex flex-wrap items-center gap-6 border-t border-foreground pt-6">
+          <div className="flex flex-wrap items-center gap-6 pt-4">
             <Button onClick={submit} disabled={!file || uploading} className="px-6 py-3 text-base">
               {uploading
                 ? "Uploading…"
@@ -276,10 +275,10 @@ export default function UploadPage() {
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.round((progress ?? 0) * 100)}
-                  className="h-px bg-border"
+                  className="h-1.5 overflow-hidden rounded-full bg-surface-2"
                 >
                   <div
-                    className="h-px bg-accent transition-all"
+                    className="h-full rounded-full bg-accent transition-all"
                     style={{ width: `${(progress ?? 0) * 100}%` }}
                   />
                 </div>
@@ -295,70 +294,38 @@ export default function UploadPage() {
         {photo && error && <ErrorBox error={error} />}
       </section>
 
-      <aside className="lg:pt-[118px]">
-        <div className="border-t border-foreground pt-3">
-          <h2 className="font-display text-2xl">Filming protocol</h2>
-          <p className="mt-1 text-sm text-muted">Good footage is most of the accuracy.</p>
+      <aside className="lg:pt-[150px]">
+        <div className="panel rise p-5" style={{ "--i": 2 } as React.CSSProperties}>
+          <p className="eyebrow">Filming protocol</p>
+          <h2 className="mt-1.5 font-heading text-xl">Good footage is most of the accuracy</h2>
+          <FilmingPlan className="mt-4 w-full" />
+          <ol className="mt-4 divide-y divide-border border-t border-border">
+            {TIPS.map((t, i) => (
+              <li
+                key={t}
+                data-reveal
+                style={{ "--d": `${120 * i}ms` } as React.CSSProperties}
+                className="grid grid-cols-[2.5rem_1fr] py-3 text-sm leading-relaxed"
+              >
+                <span className="tabular text-accent">{String(i + 1).padStart(2, "0")}</span>
+                {t}
+              </li>
+            ))}
+          </ol>
         </div>
-        <CameraSetup className="mt-6 w-full text-foreground" />
-        <ol className="mt-6 divide-y divide-border border-y border-border">
-          {TIPS.map((t, i) => (
-            <li
-              key={t}
-              data-reveal
-              style={{ "--d": `${120 * i}ms` } as React.CSSProperties}
-              className="grid grid-cols-[2.5rem_1fr] py-3 text-sm leading-relaxed"
-            >
-              <span className="tabular text-accent">{String(i + 1).padStart(2, "0")}</span>
-              {t}
-            </li>
-          ))}
-        </ol>
       </aside>
-    </div>
-  );
-}
-
-const FACTS = [
-  ["Release frame found within ±1 frame", "86.9%"],
-  ["Bowling arm identified", "94.0%"],
-  ["Camera view recognised", "93.2%"],
-  ["Right bowler picked from a crowd", "88.2%"],
-  ["Legality screening F1", "0.94"],
-  ["Joints tracked per frame", "21"],
-  ["Biomechanics measured per delivery", "33"],
-  ["Data sent to the cloud", "0 bytes"],
-];
-
-/** A slow-moving strip of the system's measured accuracy (from the evaluation suite). */
-function Ticker() {
-  const row = FACTS.map(([k, v]) => (
-    <span key={k} className="flex shrink-0 items-baseline gap-3 pr-14">
-      <span className="tabular text-accent">{v}</span>
-      <span className="text-muted">{k}</span>
-    </span>
-  ));
-  return (
-    <div
-      className="col-span-full -mt-2 overflow-hidden border-y border-border py-2.5 text-sm [mask-image:linear-gradient(90deg,transparent,#000_6%,#000_94%,transparent)]"
-      aria-label="Measured accuracy"
-    >
-      <div className="ticker flex w-max">
-        {row}
-        <span aria-hidden="true" className="flex">
-          {row}
-        </span>
-      </div>
     </div>
   );
 }
 
 function Step({ n, title, children }: { n: string; title: string; children: React.ReactNode }) {
   return (
-    <section data-reveal className="grid gap-4 sm:grid-cols-[3rem_minmax(0,1fr)]">
-      <span className="tabular pt-1.5 text-xs text-accent">{n}</span>
+    <section data-reveal className="panel grid gap-4 p-5 sm:grid-cols-[2.5rem_minmax(0,1fr)]">
+      <span className="tabular grid h-8 w-8 place-items-center rounded-lg bg-accent/12 text-xs text-accent">
+        {n}
+      </span>
       <div>
-        <h2 className="mb-4 font-display text-xl">{title}</h2>
+        <h2 className="mb-4 font-heading text-lg">{title}</h2>
         {children}
       </div>
     </section>

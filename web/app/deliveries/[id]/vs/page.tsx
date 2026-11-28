@@ -63,7 +63,7 @@ function Vs({ id }: { id: string }) {
             <select
               value={other ?? ""}
               onChange={(e) => router.replace(`/deliveries/${id}/vs?with=${e.target.value}`)}
-              className="max-w-72 border-b border-foreground/60 bg-transparent py-1.5 outline-none"
+              className="max-w-72 border-b border-border-strong bg-transparent py-1.5 outline-none"
             >
               <option value="" disabled>
                 {choices.loading ? "Loading deliveries…" : "Choose a delivery"}
@@ -79,7 +79,7 @@ function Vs({ id }: { id: string }) {
       />
       {b.error && <ErrorBox error={b.error} />}
       {!other && (
-        <p className="border-t border-foreground pt-6 font-display text-2xl text-muted">
+        <p className="border-t border-border-strong pt-6 font-display text-2xl text-muted">
           Choose a second delivery to line them up.
         </p>
       )}

@@ -61,7 +61,7 @@ function Compare() {
       <select
         value={key === "a" ? a : b}
         onChange={(e) => set({ [key]: e.target.value })}
-        className="w-full border-b border-foreground/60 bg-transparent py-2 font-display text-xl outline-none"
+        className="w-full border-b border-border-strong bg-transparent py-2 font-display text-xl outline-none"
         aria-label={label}
       >
         <option value="">Choose…</option>
@@ -90,7 +90,7 @@ function Compare() {
           </Link>
         }
       />
-      <div className="flex gap-6 border-b border-foreground" role="tablist">
+      <div className="flex gap-6 border-b border-border-strong" role="tablist">
         {(
           [
             ["sessions", "Session vs session"],
@@ -150,7 +150,7 @@ function Compare() {
             {cmp.data && (
               <table className="w-full text-sm" data-testid="compare-table">
                 <thead>
-                  <tr className="kicker border-b border-foreground text-left">
+                  <tr className="kicker border-b border-border-strong text-left">
                     <th className="py-2">Measure</th>
                     <th className="py-2 text-right">A</th>
                     <th className="py-2 text-right">B</th>

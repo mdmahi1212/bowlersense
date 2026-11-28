@@ -234,14 +234,14 @@ function Workspace({
             </NavBtn>
             <Link
               href={`/deliveries/${out.delivery_id}/vs`}
-              className="border border-foreground px-4 py-2 hover:bg-foreground hover:text-background"
+              className="rounded-full border border-border-strong px-4 py-2 hover:bg-surface-2"
             >
               Side by side
             </Link>
             <a
               href={api.reportUrl(out.session_id)}
               download
-              className="bg-foreground px-4 py-2 text-background hover:bg-accent"
+              className="rounded-full bg-accent px-4 py-2 font-medium text-on-accent hover:bg-accent-strong"
             >
               PDF report
             </a>
@@ -306,7 +306,7 @@ function Workspace({
                   className={cn(
                     "px-2.5 py-1 capitalize transition-colors",
                     mode === m
-                      ? "bg-foreground text-background"
+                      ? "bg-surface-2 text-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]"
                       : "text-muted hover:text-foreground",
                   )}
                 >
@@ -405,21 +405,21 @@ function Workspace({
             <a
               href={api.clipUrl(out.delivery_id, "mp4")}
               download
-              className="flex-1 bg-foreground px-3 py-2 text-center text-background transition-colors hover:bg-accent"
+              className="flex-1 rounded-full bg-accent px-3 py-2 text-center font-medium text-on-accent transition-colors hover:bg-accent-strong"
             >
               Export slow-mo MP4
             </a>
             <a
               href={api.clipUrl(out.delivery_id, "gif")}
               download
-              className="border border-foreground px-3 py-2 text-center transition-colors hover:bg-foreground hover:text-background"
+              className="rounded-full border border-border-strong px-3 py-2 text-center transition-colors hover:bg-surface-2"
             >
               GIF
             </a>
             <a
               href={api.posterUrl(out.delivery_id)}
               download
-              className="border border-foreground px-3 py-2 text-center transition-colors hover:bg-foreground hover:text-background"
+              className="rounded-full border border-border-strong px-3 py-2 text-center transition-colors hover:bg-surface-2"
               title="Shareable image of the release frame with the verdict and key numbers"
             >
               Poster
@@ -470,7 +470,10 @@ function Workspace({
       </div>
 
       <section>
-        <div className="mb-8 flex gap-8 overflow-x-auto border-b border-foreground" role="tablist">
+        <div
+          className="mb-8 flex gap-8 overflow-x-auto border-b border-border-strong"
+          role="tablist"
+        >
           {tabs.map((t) => (
             <button
               key={t}
@@ -716,9 +719,15 @@ function Workspace({
             </div>
           )}
           {tab === "Injury load" && (
-            <div className="grid items-start gap-10 md:grid-cols-[260px_minmax(0,1fr)]">
+            <div className="grid items-start gap-10 xl:grid-cols-[240px_minmax(0,1fr)]">
               <RiskGauge score={d.injury.overall} />
-              <BodyRiskMap injury={d.injury} bowlingArm={arm} />
+              <BodyRiskMap
+                injury={d.injury}
+                bowlingArm={arm}
+                image={d.keyframes.release ?? null}
+                pose={frames?.get(d.clip_start + d.phases.release) ?? null}
+                size={pose.data ? { width: pose.data.width, height: pose.data.height } : null}
+              />
             </div>
           )}
           {tab === "Measurements" && (

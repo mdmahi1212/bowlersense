@@ -42,7 +42,7 @@ test("upload a synthetic delivery and see the results", async ({ page }) => {
 
   await page.getByRole("link", { name: "Sessions", exact: true }).first().click();
   await expect(page.getByRole("link", { name: "delivery", exact: true })).toBeVisible();
-  for (const name of ["Bowlers", "Compare actions", "Models", "Settings"]) {
+  for (const name of ["Bowlers", "Compare", "Models", "Settings"]) {
     await page.getByRole("link", { name, exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   }

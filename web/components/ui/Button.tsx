@@ -4,10 +4,9 @@ import { cn } from "@/lib/utils";
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-foreground text-background hover:bg-accent",
-  secondary:
-    "border border-foreground/70 text-foreground hover:bg-foreground hover:text-background",
-  ghost: "text-muted underline-offset-4 hover:text-foreground hover:underline",
+  primary: "bg-accent text-on-accent hover:bg-accent-strong hover:-translate-y-px",
+  secondary: "border border-border-strong text-foreground hover:bg-surface-2",
+  ghost: "text-muted hover:bg-surface-2 hover:text-foreground",
   danger: "bg-bad text-white hover:opacity-90",
 };
 
@@ -21,7 +20,7 @@ export function Button({
     <button
       type={type}
       className={cn(
-        "inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0",
         variants[variant],
         className,
       )}

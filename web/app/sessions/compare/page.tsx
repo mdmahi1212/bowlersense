@@ -61,7 +61,7 @@ function CompareSessions() {
     <select
       value={v}
       onChange={(e) => pick(k, e.target.value)}
-      className="w-full border-b border-foreground/60 bg-transparent py-2 font-display text-xl outline-none"
+      className="w-full border-b border-border-strong bg-transparent py-2 font-display text-xl outline-none"
     >
       <option value="">Choose a session…</option>
       {done.map((s) => (
@@ -75,7 +75,7 @@ function CompareSessions() {
   const rb = sb.data?.result ?? null;
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-4">
       <PageHead
         kicker="Insight"
         title="Session against session"
@@ -84,7 +84,7 @@ function CompareSessions() {
       {(list.error || sa.error || sb.error) && (
         <ErrorBox error={(list.error ?? sa.error ?? sb.error)!} />
       )}
-      <div className="grid gap-8 border-t border-foreground pt-6 md:grid-cols-2">
+      <div className="panel grid gap-8 p-5 md:grid-cols-2">
         <label className="block">
           <span className="kicker">Before (A)</span>
           {select("a", a)}
@@ -99,7 +99,7 @@ function CompareSessions() {
       {ra && rb ? (
         <table className="w-full">
           <thead>
-            <tr className="kicker border-b border-foreground text-left">
+            <tr className="kicker border-b border-border-strong text-left">
               <th className="py-3 font-semibold">Measure</th>
               <th className="py-3 text-right font-semibold">A</th>
               <th className="py-3 text-right font-semibold">B</th>

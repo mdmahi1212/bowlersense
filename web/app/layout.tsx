@@ -24,28 +24,21 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <head>
         <meta name="bowlsense-api" content={apiUrl()} />
         <script
-          // apply the saved theme before the first paint (no flash of the wrong theme)
+          // apply the saved theme before the first paint (dark is the default)
           dangerouslySetInnerHTML={{
             __html:
-              "try{var t=localStorage.getItem('bowlsense-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}",
+              "try{if(localStorage.getItem('bowlsense-theme-v2')==='light')document.documentElement.dataset.theme='light'}catch(e){}",
           }}
         />
       </head>
       <body className="min-h-full">
-        <a href="#main" className="sr-only focus:not-sr-only focus:p-2">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-accent focus:p-2 focus:text-on-accent"
+        >
           Skip to content
         </a>
-        <AppShell>
-          <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-8 pb-16 pt-6">
-            {children}
-          </main>
-          <footer className="border-t border-border">
-            <p className="mx-auto max-w-[1400px] px-8 py-4 text-xs text-muted">
-              Everything runs on this computer. Legality is 2D video screening, not the ICC 3D test.
-              Injury risk is a rule-based estimate, not medical advice.
-            </p>
-          </footer>
-        </AppShell>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

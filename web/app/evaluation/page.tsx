@@ -39,7 +39,7 @@ export default function EvaluationPage() {
         title="Model evaluation"
         deck={`How accurate each model is: accuracy, precision, recall, F1 and confusion matrices per task. Generated ${new Date(r.generated).toLocaleString()}.`}
         aside={
-          <div className="flex border border-foreground" role="tablist">
+          <div className="flex border border-border-strong" role="tablist">
             {(["real", "synthetic"] as const).map((k) => (
               <button
                 key={k}
@@ -49,7 +49,9 @@ export default function EvaluationPage() {
                 onClick={() => setData(k)}
                 className={cn(
                   "px-4 py-1.5 text-sm capitalize",
-                  data === k ? "bg-foreground text-background" : "text-muted hover:text-foreground",
+                  data === k
+                    ? "bg-surface-2 text-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]"
+                    : "text-muted hover:text-foreground",
                 )}
               >
                 {k === "real" ? "Real footage" : "Synthetic ground truth"}

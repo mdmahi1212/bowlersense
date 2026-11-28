@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, useState, type DragEvent } from "react";
-import { BowlingLoop } from "@/components/art/BowlingLoop";
+import { Icon } from "@/components/ui/Icon";
+import { api } from "@/lib/api";
+import { useAsync } from "@/lib/useAsync";
 import { cn } from "@/lib/utils";
 
 const ACCEPT =
@@ -26,6 +28,13 @@ export function UploadDropzone({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  // the most recent finished analysis plays behind the drop zone: real output, not an illustration
+  const last = useAsync(
+    () => api.sessions().then((l) => l.find((s) => s.status === "done") ?? null),
+    [],
+  );
+  const [reelOk, setReelOk] = useState(true);
+  const reel = last.data && reelOk ? api.reelUrl(last.data.id) : null;
 
   function pick(f: File | undefined) {
     if (!f) return;
@@ -74,10 +83,10 @@ export function UploadDropzone({
       onDragLeave={() => setOver(false)}
       onDrop={drop}
       className={cn(
-        "group relative grid cursor-pointer items-center gap-8 overflow-hidden bg-plate p-8 text-[#f2eee5] transition-[outline] sm:grid-cols-[260px_minmax(0,1fr)]",
+        "hud-frame group relative isolate flex min-h-[300px] cursor-pointer flex-col justify-end overflow-hidden rounded-[20px] border bg-plate p-7 text-[#f2eee4] transition-all duration-300",
         over
-          ? "outline outline-2 outline-offset-4 outline-accent"
-          : "hover:outline hover:outline-1 hover:outline-offset-4 hover:outline-foreground/40",
+          ? "scale-[1.01] border-accent shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_25%,transparent)]"
+          : "border-border hover:border-border-strong",
         disabled && "cursor-not-allowed opacity-60",
       )}
     >
@@ -90,29 +99,53 @@ export function UploadDropzone({
         multiple={Boolean(onFiles)}
         onChange={(e) => pickMany(e.target.files)}
       />
-      <BowlingLoop className="mx-auto h-52 w-auto text-[#f2eee5] sm:h-60" />
-      <div>
-        {file ? (
-          <>
-            <p className="kicker !text-[#f2eee5]/60">Ready</p>
-            <p className="mt-2 break-all font-display text-2xl">{file.name}</p>
-            <p className="mt-2 text-sm text-[#f2eee5]/60">
-              {(file.size / 1024 / 1024).toFixed(1)} MB · click to choose another
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="kicker !text-[#f2eee5]/60">Step one</p>
-            <p className="mt-2 font-display text-3xl leading-tight">
-              Drop a bowling video here, or click to choose one.
-            </p>
-            <p className="mt-3 text-sm text-[#f2eee5]/60">
-              MP4, MOV or AVI up to 500 MB, or several at once to queue them. A JPG or PNG gives a
-              single-frame posture check.
-            </p>
-          </>
+      {reel && (
+        <video
+          src={reel}
+          autoPlay
+          muted
+          loop
+          playsInline
+          onError={() => setReelOk(false)}
+          className="absolute inset-0 -z-10 h-full w-full object-cover opacity-45 transition-opacity duration-500 group-hover:opacity-60"
+        />
+      )}
+      <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#050807] via-[#050807]/70 to-[#050807]/20" />
+      {reel && last.data && (
+        <p className="absolute right-5 top-5 rounded-md border border-[#c8f04a]/50 bg-[#0d1714]/80 px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#c8f04a]">
+          Last analysis · real output
+        </p>
+      )}
+      <span
+        className={cn(
+          "mb-5 grid h-12 w-12 place-items-center rounded-2xl bg-[#c8f04a] text-[#0d1714] transition-transform duration-300",
+          over ? "-translate-y-1 scale-110" : "group-hover:-translate-y-0.5",
         )}
-      </div>
+      >
+        <Icon name="upload" size={22} />
+      </span>
+      {file ? (
+        <>
+          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#c8f04a]">Ready</p>
+          <p className="mt-2 break-all font-heading text-2xl">{file.name}</p>
+          <p className="mt-2 text-sm text-[#f2eee4]/65">
+            {(file.size / 1024 / 1024).toFixed(1)} MB · click to choose another
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#c8f04a]">
+            Step one
+          </p>
+          <p className="mt-2 max-w-xl font-heading text-[28px] leading-tight">
+            Drop a bowling video here, or click to choose one.
+          </p>
+          <p className="mt-3 max-w-xl text-sm text-[#f2eee4]/65">
+            MP4, MOV or AVI up to 500 MB, or several at once to queue them. A JPG or PNG gives a
+            single-frame posture check.
+          </p>
+        </>
+      )}
     </div>
   );
 }

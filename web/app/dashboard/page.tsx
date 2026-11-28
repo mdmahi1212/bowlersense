@@ -1,17 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { CountUp } from "@/components/motion/CountUp";
 import { StatusBadge } from "@/components/StatusBadge";
+import { Icon } from "@/components/ui/Icon";
 import { PageHead } from "@/components/ui/PageHead";
 import { SectionHead } from "@/components/ui/SectionHead";
+import { StatTile } from "@/components/ui/Stat";
 import { Empty, ErrorBox, Loading } from "@/components/ui/States";
-import { api } from "@/lib/api";
+import { api, fileUrl } from "@/lib/api";
 import type { RuleResult, SessionOut } from "@/lib/types";
 import { useAsync } from "@/lib/useAsync";
-import { cleanName, cn, fmtDate } from "@/lib/utils";
+import { cleanName, fmtDate } from "@/lib/utils";
 
 const RECENT = 8;
+
+const OUTCOMES = [
+  ["LEGAL", "Legal", "var(--good)"],
+  ["ILLEGAL", "Illegal", "var(--bad)"],
+  ["POSSIBLE_VIOLATION", "Possible violation", "var(--warn)"],
+  ["INCONCLUSIVE", "Inconclusive", "var(--data)"],
+  ["NOT_DETECTABLE", "Not detectable", "var(--border-strong)"],
+] as const;
 
 /** The overview: recent sessions and what the analyses actually found (all measured). */
 export default function DashboardPage() {
@@ -29,15 +38,20 @@ export default function DashboardPage() {
   const count = (r: RuleResult["result"]) => rules.filter((x) => x.result === r).length;
   const qual = outs.map((o) => o.result!.quality?.score).filter((v): v is number => v != null);
   const running = list.filter((s) => s.status === "queued" || s.status === "processing");
+  const thrown = deliveries.filter((d) => d.legality.measured);
 
   return (
-    <div className="space-y-12">
+    <div className="space-y-10">
       <PageHead
-        kicker="Overview"
+        kicker="01 · Overview"
         title="Dashboard"
         deck={`The last ${outs.length} analysed sessions. Every figure comes from those analyses.`}
         aside={
-          <Link href="/" className="bg-foreground px-4 py-2 text-background hover:bg-accent">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 font-medium text-on-accent transition-transform hover:-translate-y-px hover:bg-accent-strong"
+          >
+            <Icon name="upload" size={16} />
             Analyse a video
           </Link>
         }
@@ -51,80 +65,141 @@ export default function DashboardPage() {
         </Empty>
       ) : (
         <>
-          <dl className="grid grid-cols-2 gap-8 border-t border-foreground pt-6 md:grid-cols-4">
-            {(
-              [
-                ["Sessions", list.length, ""],
-                ["Deliveries analysed", deliveries.length, `in the last ${outs.length} sessions`],
-                [
-                  "Average recording quality",
-                  qual.length ? Math.round(qual.reduce((a, b) => a + b, 0) / qual.length) : null,
-                  "/100",
-                ],
-                ["Running now", running.length, running.length ? "analysing" : "idle"],
-              ] as const
-            ).map(([k, v, sub]) => (
-              <div key={k}>
-                <dt className="kicker">{k}</dt>
-                <dd className="mt-2 font-display text-5xl leading-none">
-                  {v == null ? "—" : <CountUp value={v} />}
-                </dd>
-                <p className="mt-1 text-xs text-muted">{sub}</p>
-              </div>
-            ))}
-          </dl>
-          <section>
-            <SectionHead
-              n="01"
-              title="Rule outcomes"
-              hint="Every rule on every delivery of these sessions"
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile
+              label="Sessions"
+              value={list.length}
+              sub="on this computer"
+              tint="lime"
+              icon="sessions"
             />
-            <div className="flex flex-wrap gap-8 text-sm">
-              {(
-                [
-                  ["LEGAL", "Legal", "text-good"],
-                  ["ILLEGAL", "Illegal", "text-bad"],
-                  ["POSSIBLE_VIOLATION", "Possible violation", "text-warn"],
-                  ["INCONCLUSIVE", "Inconclusive", "text-muted"],
-                  ["NOT_DETECTABLE", "Not detectable", "text-muted"],
-                ] as const
-              ).map(([k, l, cls]) => (
-                <span key={k}>
-                  <b className={cn("font-display text-3xl", cls)}>{count(k)}</b>{" "}
-                  <span className="text-muted">{l}</span>
-                </span>
-              ))}
-            </div>
-          </section>
-          <section>
-            <SectionHead n="02" title="Recent sessions" />
-            <ul className="divide-y divide-border border-y border-border">
-              {list.slice(0, 10).map((s) => {
-                const o = outs.find((x) => x.session.id === s.id);
-                const r = o?.result;
-                return (
-                  <li
-                    key={s.id}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-4 py-3 md:grid-cols-[minmax(0,1fr)_8rem_8rem_8rem]"
+            <StatTile
+              label="Deliveries analysed"
+              value={deliveries.length}
+              sub={`${thrown.length} with an elbow measurement`}
+              tint="red"
+              icon="ball"
+              i={1}
+            />
+            <StatTile
+              label="Average recording quality"
+              value={qual.length ? Math.round(qual.reduce((a, b) => a + b, 0) / qual.length) : null}
+              unit="/100"
+              sub="resolution, frame rate, sharpness, tracking"
+              tint="amber"
+              icon="target"
+              i={2}
+            />
+            <StatTile
+              label="Running now"
+              value={running.length}
+              sub={running.length ? "analysing in the background" : "engine idle"}
+              tint="blue"
+              icon="pulse"
+              i={3}
+            />
+          </div>
+
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+            <section className="panel p-5">
+              <SectionHead
+                n="02"
+                title="Rule outcomes"
+                hint={`${rules.length} rule checks across ${deliveries.length} deliveries`}
+              />
+              {rules.length === 0 ? (
+                <p className="text-sm text-muted">No rule checks yet.</p>
+              ) : (
+                <>
+                  <div className="flex h-3 overflow-hidden rounded-full bg-surface-2">
+                    {OUTCOMES.map(([k, l, c], i) =>
+                      count(k) ? (
+                        <div
+                          key={k}
+                          data-reveal
+                          title={`${l}: ${count(k)}`}
+                          className="grow h-full"
+                          style={
+                            {
+                              width: `${(count(k) / rules.length) * 100}%`,
+                              background: c,
+                              "--d": `${150 + i * 90}ms`,
+                            } as React.CSSProperties
+                          }
+                        />
+                      ) : null,
+                    )}
+                  </div>
+                  <ul className="mt-5 space-y-2.5 text-sm">
+                    {OUTCOMES.map(([k, l, c]) => (
+                      <li key={k} className="flex items-center gap-3">
+                        <span className="h-2.5 w-2.5 rounded-sm" style={{ background: c }} />
+                        <span className="flex-1 text-muted">{l}</span>
+                        <span className="tabular">{count(k)}</span>
+                        <span className="tabular w-12 text-right text-xs text-muted">
+                          {((count(k) / rules.length) * 100).toFixed(0)}%
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+
+            <section className="panel p-5">
+              <SectionHead
+                n="03"
+                title="Recent sessions"
+                aside={
+                  <Link
+                    href="/sessions"
+                    className="text-sm text-muted transition-colors hover:text-foreground"
                   >
-                    <Link href={`/sessions/${s.id}`} className="truncate hover:text-accent">
-                      {cleanName(s.original_name)}
-                      <span className="ml-2 text-xs text-muted">{fmtDate(s.created_at)}</span>
-                    </Link>
-                    <StatusBadge status={s.status} />
-                    <span className="hidden text-sm text-muted md:block">
-                      {r
-                        ? `${r.deliveries.length} ball${r.deliveries.length === 1 ? "" : "s"}`
-                        : ""}
-                    </span>
-                    <span className="hidden text-sm text-muted md:block">
-                      {r?.quality ? `quality ${r.quality.score.toFixed(0)}` : ""}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+                    View all →
+                  </Link>
+                }
+              />
+              <ul className="-mx-2">
+                {list.slice(0, 8).map((s, i) => {
+                  const o = outs.find((x) => x.session.id === s.id);
+                  const r = o?.result;
+                  const still = r?.deliveries[0]?.keyframes.release;
+                  return (
+                    <li key={s.id} className="rise" style={{ "--i": i } as React.CSSProperties}>
+                      <Link
+                        href={`/sessions/${s.id}`}
+                        className="grid grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-4 rounded-xl px-2 py-2 transition-colors hover:bg-surface-2/70 md:grid-cols-[56px_minmax(0,1fr)_6rem_6rem_auto]"
+                      >
+                        <span className="h-10 w-14 overflow-hidden rounded-lg bg-plate">
+                          {still && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={fileUrl(still)}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate">{cleanName(s.original_name)}</span>
+                          <span className="block text-xs text-muted">{fmtDate(s.created_at)}</span>
+                        </span>
+                        <span className="hidden text-sm text-muted md:block">
+                          {r
+                            ? `${r.deliveries.length} ball${r.deliveries.length === 1 ? "" : "s"}`
+                            : ""}
+                        </span>
+                        <span className="tabular hidden text-sm text-muted md:block">
+                          {r?.quality ? `Q ${r.quality.score.toFixed(0)}` : ""}
+                        </span>
+                        <StatusBadge status={s.status} />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </div>
         </>
       )}
     </div>

@@ -107,12 +107,12 @@ export function ProgressPanel({ progress }: { progress: ProgressOut }) {
               aria-pressed={key === x.key}
               className={cn(
                 "border-border px-4 py-3 text-left transition-colors [&:not(:last-child)]:border-r",
-                key === x.key ? "bg-foreground text-background" : "hover:bg-surface-2",
+                key === x.key
+                  ? "bg-surface-2 text-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]"
+                  : "hover:bg-surface-2",
               )}
             >
-              <span className={cn("kicker", key === x.key && "!text-background/70")}>
-                {x.label}
-              </span>
+              <span className={cn("kicker", key === x.key && "!text-accent")}>{x.label}</span>
               <span className="mt-1 block font-display text-3xl leading-none">
                 {latest === null ? "—" : latest.toFixed(x.key === "arm_speed_deg_s" ? 0 : 1)}
                 <span className="ml-1 text-xs opacity-60">{x.unit}</span>

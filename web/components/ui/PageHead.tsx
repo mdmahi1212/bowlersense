@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-/** Page masthead: a kicker, a large serif title and a one-line standfirst. */
+/** Page masthead: a mono eyebrow, a large title with the red ball rule, a one-line standfirst
+ *  and the page's actions on the right. */
 export function PageHead({
   kicker,
   title,
@@ -13,13 +14,33 @@ export function PageHead({
   aside?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-6 pb-8 pt-4">
+    <header className="flex flex-wrap items-end justify-between gap-6 pb-8 pt-6">
       <div className="min-w-0 max-w-3xl">
-        {kicker && <div className="kicker mb-3">{kicker}</div>}
-        <h1 className="wipe font-display text-[52px] leading-[1.02] tracking-tight">{title}</h1>
-        {deck && <p className="mt-3 text-[17px] leading-relaxed text-muted">{deck}</p>}
+        {kicker && <p className="eyebrow rise mb-3">{kicker}</p>}
+        <h1
+          className="rise font-heading text-[40px] leading-[1.05] md:text-[48px]"
+          style={{ "--i": 1 } as React.CSSProperties}
+        >
+          {title}
+        </h1>
+        <span className="rule-bar mt-4" aria-hidden="true" />
+        {deck && (
+          <p
+            className="rise mt-4 text-[15.5px] leading-relaxed text-muted"
+            style={{ "--i": 2 } as React.CSSProperties}
+          >
+            {deck}
+          </p>
+        )}
       </div>
-      {aside && <div className="flex flex-wrap items-center gap-3 text-sm">{aside}</div>}
+      {aside && (
+        <div
+          className="rise flex flex-wrap items-center gap-3 text-sm"
+          style={{ "--i": 3 } as React.CSSProperties}
+        >
+          {aside}
+        </div>
+      )}
     </header>
   );
 }

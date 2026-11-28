@@ -37,10 +37,7 @@ export function QualityCard({ result }: { result: SessionResult }) {
             <span className="tabular">{v}</span>
           </div>
           <div className="mt-1 h-1 bg-surface-2">
-            <div
-              className="h-full bg-foreground/70"
-              style={{ width: `${q.components[k] ?? 0}%` }}
-            />
+            <div className="h-full bg-accent/80" style={{ width: `${q.components[k] ?? 0}%` }} />
           </div>
         </div>
       ))}
@@ -79,7 +76,7 @@ export function ViewArmCard({
       setBusy(false);
     }
   }
-  const select = "border-b border-foreground/60 bg-transparent py-1.5 outline-none";
+  const select = "border-b border-border-strong bg-transparent py-1.5 outline-none";
   return (
     <div className="space-y-3 text-sm" data-testid="view-arm-card">
       {!result.bowling_arm_confident && (
@@ -124,7 +121,7 @@ export function ViewArmCard({
         className={cn(
           "px-4 py-2 transition-colors",
           changed
-            ? "bg-foreground text-background hover:bg-accent"
+            ? "bg-accent text-on-accent hover:bg-accent-strong"
             : "border border-border text-muted",
         )}
       >

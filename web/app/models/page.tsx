@@ -28,7 +28,7 @@ export default function ModelsPage() {
   const d = m.data;
   const bench = d.pose_benchmark as Bench | null;
   return (
-    <div className="space-y-12">
+    <div className="space-y-4">
       <PageHead
         kicker="System"
         title="Models"
@@ -36,13 +36,13 @@ export default function ModelsPage() {
         aside={
           <Link
             href="/evaluation"
-            className="border border-foreground px-4 py-2 text-sm hover:bg-foreground hover:text-background"
+            className="rounded-full border border-border-strong px-4 py-2 text-sm hover:bg-surface-2"
           >
             Full evaluation report
           </Link>
         }
       />
-      <section>
+      <section className="panel p-5 md:p-6">
         <SectionHead
           n="01"
           title="Device and profile"
@@ -57,11 +57,11 @@ export default function ModelsPage() {
           ))}
         </div>
       </section>
-      <section>
+      <section className="panel p-5 md:p-6">
         <SectionHead n="02" title="Installed models" />
         <table className="w-full text-sm" data-testid="models-table">
           <thead>
-            <tr className="kicker border-b border-foreground text-left">
+            <tr className="kicker border-b border-border-strong text-left">
               <th className="py-2">Role</th>
               <th className="py-2">File</th>
               <th className="py-2">Input</th>
@@ -93,14 +93,14 @@ export default function ModelsPage() {
           </tbody>
         </table>
       </section>
-      <section>
+      <section className="panel p-5 md:p-6">
         <SectionHead n="03" title="Measured run times" hint="Recent analyses on this computer" />
         {d.recent_runs.length === 0 ? (
           <p className="text-muted">No timed analyses yet: analyse a video to measure.</p>
         ) : (
           <table className="w-full text-sm">
             <thead>
-              <tr className="kicker border-b border-foreground text-left">
+              <tr className="kicker border-b border-border-strong text-left">
                 <th className="py-2">Session</th>
                 <th className="py-2 text-right">Frames</th>
                 <th className="py-2 text-right">Total</th>
@@ -129,12 +129,12 @@ export default function ModelsPage() {
           </table>
         )}
       </section>
-      <section>
+      <section className="panel p-5 md:p-6">
         <SectionHead n="04" title="Measured accuracy" hint={d.evaluation_note} />
         {bench ? (
           <table className="w-full text-sm">
             <thead>
-              <tr className="kicker border-b border-foreground text-left">
+              <tr className="kicker border-b border-border-strong text-left">
                 <th className="py-2">Pose set-up (85 held-out real clips)</th>
                 <th className="py-2 text-right">Release ±1 frame</th>
                 <th className="py-2 text-right">Arm correct</th>

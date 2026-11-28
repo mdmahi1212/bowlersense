@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** Section heading in the report style: an ink rule, an optional number, a serif title. */
+/** Section heading: a mono step number, a title, a hint and optional actions. */
 export function SectionHead({
   title,
   hint,
@@ -13,16 +13,11 @@ export function SectionHead({
   n?: string;
 }) {
   return (
-    <div
-      data-reveal
-      className="rule-draw mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 pt-3"
-    >
+    <div data-reveal className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
       <div>
-        <h2 className="font-display text-2xl leading-tight">
-          {n && <span className="tabular mr-3 align-middle text-xs text-accent">{n}</span>}
-          {title}
-        </h2>
-        {hint && <p className="mt-0.5 text-sm text-muted">{hint}</p>}
+        {n && <p className="eyebrow mb-1.5">{n} ·</p>}
+        <h2 className="font-heading text-[22px] leading-tight">{title}</h2>
+        {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
       </div>
       {aside}
     </div>

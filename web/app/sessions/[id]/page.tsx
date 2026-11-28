@@ -65,7 +65,7 @@ function SessionView({ out, reload }: { out: SessionOut; reload: () => void }) {
   const r = out.result;
 
   return (
-    <div className="space-y-14">
+    <div className="space-y-4">
       <PageHead
         kicker={
           <>
@@ -98,7 +98,7 @@ function SessionView({ out, reload }: { out: SessionOut; reload: () => void }) {
               <a
                 href={api.reelUrl(id)}
                 download
-                className="border border-foreground px-4 py-2 hover:bg-foreground hover:text-background"
+                className="rounded-full border border-border-strong px-4 py-2 hover:bg-surface-2"
                 title="Best and worst deliveries in slow motion (takes a few seconds the first time)"
               >
                 Highlight reel
@@ -108,7 +108,7 @@ function SessionView({ out, reload }: { out: SessionOut; reload: () => void }) {
               <a
                 href={api.reportUrl(id)}
                 download
-                className="bg-foreground px-4 py-2 text-background hover:bg-accent"
+                className="rounded-full bg-accent px-4 py-2 font-medium text-on-accent hover:bg-accent-strong"
               >
                 Download PDF report
               </a>
@@ -221,7 +221,7 @@ function Results({
       {/* verdict + headline numbers */}
       <section
         data-reveal
-        className="rule-draw grid gap-12 pt-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
+        className="panel grid gap-10 p-6 md:p-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
       >
         <div>
           <p className="kicker">Legality screening</p>
@@ -253,7 +253,7 @@ function Results({
             2D video screening, not the official ICC test (which uses 3D motion capture).
           </p>
         </div>
-        <dl className="grid grid-cols-2 self-start border-l border-border">
+        <dl className="grid grid-cols-2 self-start overflow-hidden rounded-2xl border border-border bg-surface-2/40">
           <Stat
             label="Technique"
             value={technique == null ? "—" : technique.toFixed(0)}
@@ -290,12 +290,12 @@ function Results({
       </section>
 
       {/* load, faults, release */}
-      <section className="grid gap-12 lg:grid-cols-[260px_minmax(0,1fr)_minmax(0,1fr)]">
-        <div data-reveal>
+      <section className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="panel p-5" data-reveal>
           <p className="kicker mb-3">Injury load</p>
           <RiskGauge score={injury} />
         </div>
-        <div data-reveal style={{ "--d": "120ms" } as React.CSSProperties}>
+        <div className="panel p-5" data-reveal style={{ "--d": "120ms" } as React.CSSProperties}>
           <p className="kicker mb-3">Recurring faults</p>
           {topFaults.length === 0 ? (
             <p className="text-muted">No technique faults found.</p>
@@ -353,16 +353,16 @@ function Results({
         </dl>
       </section>
 
-      <section className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
-        <div>
+      <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
+        <div className="panel p-5">
           <SectionHead title="Recording quality" hint="Measured from the video" />
           <QualityCard result={result} />
         </div>
-        <div>
+        <div className="panel p-5">
           <SectionHead title="Camera view & bowling arm" hint="Correct them if they're wrong" />
           <ViewArmCard sessionId={out.session.id} result={result} onQueued={reload} />
         </div>
-        <div>
+        <div className="panel p-5">
           <SectionHead title="Bowling rules" hint="Every delivery, every rule we can check" />
           {result.session_rules.length > 0 && <RulesTable rules={result.session_rules} />}
           <ul className="mt-3 space-y-1 text-sm">
@@ -393,7 +393,7 @@ function Results({
         </div>
       </section>
 
-      <section>
+      <section className="panel p-5 md:p-6">
         <SectionHead
           title="Readiness and workload"
           hint="How the bowler felt, overs bowled against age limits, and load warnings"
@@ -401,7 +401,7 @@ function Results({
         <ReadinessSpell out={out} balls={ds.length} />
       </section>
 
-      <section>
+      <section className="panel p-5 md:p-6">
         <SectionHead
           title="Release consistency"
           hint="Where the ball left the hand on every delivery, relative to the hips"
@@ -415,7 +415,7 @@ function Results({
       </section>
 
       {/* deliveries */}
-      <section>
+      <section className="panel p-5 md:p-6">
         <SectionHead n="01" title="Deliveries" hint="Open one to step through it frame by frame" />
         <ul className="divide-y divide-border border-b border-border">
           {ds.map((d, i) => {
@@ -453,7 +453,7 @@ function Results({
                 {href && (
                   <Link
                     href={href}
-                    className="justify-self-end border border-foreground px-3 py-1 text-sm hover:bg-foreground hover:text-background"
+                    className="justify-self-end rounded-full border border-border-strong px-3 py-1 text-sm hover:bg-surface-2"
                   >
                     Details
                   </Link>
@@ -466,7 +466,7 @@ function Results({
 
       {/* contact sheet */}
       {ds.some((d) => d.keyframes.release) && (
-        <section>
+        <section className="panel p-5 md:p-6">
           <SectionHead
             title="Contact sheet"
             hint={`Every delivery found in the video, at its release frame${ds.length > 1 ? " (cut automatically)" : ""}`}
@@ -523,8 +523,8 @@ function Results({
       )}
 
       {/* coach */}
-      <section className="grid gap-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-        <div>
+      <section className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <div className="panel p-5">
           <SectionHead
             n="02"
             title="Coach report"
@@ -535,21 +535,21 @@ function Results({
             }
           />
           <div
-            className="max-w-[68ch] whitespace-pre-wrap font-display text-[17px] leading-8"
+            className="max-w-[68ch] whitespace-pre-wrap text-[15.5px] leading-7"
             data-testid="coach-report"
           >
             {result.coach_report.replace(/\*\*/g, "")}
           </div>
         </div>
-        <div>
+        <div className="panel p-5">
           <SectionHead title="Ask the coach" hint="Answers use this session's numbers" />
           <CoachChat sessionId={out.session.id} />
         </div>
       </section>
 
       {/* trends */}
-      <section className="grid gap-10 lg:grid-cols-2">
-        <div>
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="panel p-5">
           <SectionHead
             n="03"
             title="Fatigue drift"
@@ -564,7 +564,7 @@ function Results({
             <p className="mt-2 text-sm text-warn">{result.fatigue.alert_reasons.join(" ")}</p>
           )}
         </div>
-        <div>
+        <div className="panel p-5">
           <SectionHead
             title="Pitch map"
             hint="Ball speed, line and length need a calibrated pitch"
@@ -594,7 +594,7 @@ function Results({
       </section>
 
       {result.similar_pros.length > 0 && (
-        <section>
+        <section className="panel p-5 md:p-6">
           <SectionHead
             n="04"
             title="Closest reference actions"
@@ -613,7 +613,7 @@ function Results({
                 </div>
                 <div className="mt-2 h-px bg-border" data-reveal>
                   <div
-                    className="grow h-0.5 -translate-y-px bg-foreground"
+                    className="grow h-0.5 -translate-y-px bg-accent"
                     style={{ width: `${sim}%` }}
                   />
                 </div>
@@ -677,7 +677,7 @@ function StandardButton({ out, reload }: { out: SessionOut; reload: () => void }
           .then(reload)
           .catch(() => undefined)
       }
-      className="border border-foreground px-4 py-2 hover:bg-foreground hover:text-background"
+      className="rounded-full border border-border-strong px-4 py-2 hover:bg-surface-2"
     >
       {on ? "Standard ✓" : "Mark as standard"}
     </button>

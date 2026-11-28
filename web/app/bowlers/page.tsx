@@ -28,7 +28,7 @@ export default function BowlersPage() {
         title="Bowlers"
         deck="Profiles, their sessions and training load. Acute:chronic workload between 0.8 and 1.3 is the usual safe band."
       />
-      <div className="grid gap-10 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         <div className="space-y-4">
           <NewBowler
             onCreated={(b) => {
@@ -78,8 +78,8 @@ function BowlerDetail({ bowler }: { bowler: BowlerRecord }) {
   const sessions = useAsync(() => api.sessions(bowler.id), [bowler.id]);
   const progress = useAsync(() => api.progress(bowler.id), [bowler.id]);
   return (
-    <div className="space-y-10">
-      <section>
+    <div className="space-y-4">
+      <section className="panel p-5 md:p-6">
         <SectionHead
           n="01"
           title={`${bowler.name}: progress`}
@@ -92,7 +92,7 @@ function BowlerDetail({ bowler }: { bowler: BowlerRecord }) {
           !progress.error && <Loading />
         )}
       </section>
-      <section>
+      <section className="panel p-5 md:p-6">
         <SectionHead
           n="02"
           title="Goals"
@@ -100,7 +100,7 @@ function BowlerDetail({ bowler }: { bowler: BowlerRecord }) {
         />
         <GoalsPanel bowlerId={bowler.id} progress={progress.data ?? null} />
       </section>
-      <section>
+      <section className="panel p-5 md:p-6">
         <SectionHead n="03" title="Drill plan" hint="Built from the faults that keep coming up" />
         <DrillPlanPanel bowlerId={bowler.id} />
       </section>
