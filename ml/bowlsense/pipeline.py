@@ -62,7 +62,7 @@ from bowlsense.io.quality import (
     sharpness,
     video_quality,
 )
-from bowlsense.io.slowmo import SlowMotion, estimate_slowmo, retime
+from bowlsense.io.slowmo import SlowMotion, capture_fps_from_metadata, estimate_slowmo, retime
 from bowlsense.io.video import VideoInfo, iter_frames, probe_video, read_frame
 from bowlsense.phases.ball_release import refine_release_with_ball
 from bowlsense.phases.heuristic import detect_phases, refine_release
@@ -264,6 +264,12 @@ def extract_pose(
 
     if saved_factor is not None:
         slowmo = SlowMotion(factor=saved_factor, source="user" if slow_motion else "auto")
+    elif (
+        slow_motion is None
+        and (captured := capture_fps_from_metadata(video)) is not None
+        and (captured > file_fps * 1.5)
+    ):  # the phone recorded the real capture rate: use it instead of estimating
+        slowmo = SlowMotion(factor=round(captured / file_fps, 3), source="file")
     elif slow_motion is None:
         rough = clean_sequence(seq, settings.pose)
         rough = rough.model_copy(
@@ -280,7 +286,7 @@ def extract_pose(
     if pick_warning:
         warnings.append(pick_warning)
     if slowmo.factor != 1.0:
-        how = "detected" if slowmo.source == "auto" else "set"
+        how = {"auto": "detected", "file": "read from the file"}.get(slowmo.source, "set")
         warnings.insert(
             0,
             f"Slow-motion video ({how} about {slowmo.factor:g}x): analysed at the real-time "

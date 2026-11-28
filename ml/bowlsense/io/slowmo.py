@@ -37,7 +37,7 @@ class SlowMotion(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     factor: float  # real-time frame rate = file fps x factor
-    source: str  # "user", "auto" or "none"
+    source: str  # "user", "file" (capture rate in the video's metadata), "auto" or "none"
     wrist_peak_hps: float | None = None  # measured peak wrist speed, body heights / s (file fps)
     arm_peak_dps: float | None = None  # measured peak arm rotation, deg / s (file fps)
 
@@ -115,3 +115,33 @@ def retime(seq: PoseSequence, factor: float) -> PoseSequence:
     fps = seq.fps * factor
     frames = [f.model_copy(update={"t": f.frame_idx / fps}) for f in seq.frames]
     return seq.model_copy(update={"fps": fps, "frames": frames})
+
+
+CAPTURE_FPS_TAGS = ("com.android.capture.fps", "com.apple.quicktime.capture-fps")
+
+
+def capture_fps_from_metadata(path: object) -> float | None:
+    """The real capture frame rate a phone wrote into a slow-motion video's metadata
+    (Android: ``com.android.capture.fps``), or None. Editors and downloads usually drop it."""
+    import re
+    import subprocess
+
+    from bowlsense.render.ffmpeg import ffmpeg_exe
+
+    try:
+        out = subprocess.run(
+            [ffmpeg_exe(), "-hide_banner", "-i", str(path)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+        ).stderr  # fmt: skip
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for tag in CAPTURE_FPS_TAGS:
+        m = re.search(rf"{re.escape(tag)}\s*:\s*([0-9.]+)", out)
+        if m:
+            try:
+                value = float(m.group(1))
+            except ValueError:
+                continue
+            if value > 0:
+                return value
+    return None

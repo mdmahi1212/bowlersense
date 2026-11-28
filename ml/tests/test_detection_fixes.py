@@ -169,3 +169,27 @@ def test_candidate_tracks_prefers_long_tracks_and_drops_tiny_people() -> None:
                        confs=[0.9] * 100)  # fmt: skip
     got = candidate_tracks([track(1, 0.0, 20), track(2, 0.0, 60), tiny], 10, 0.4, 5)
     assert [t.track_id for t in got] == [2, 1]
+
+
+# --- slow motion from the phone's metadata -------------------------------------------------
+
+
+def test_capture_fps_is_read_from_phone_metadata(tmp_path: Path) -> None:
+    import subprocess
+
+    from bowlsense.io.slowmo import capture_fps_from_metadata
+    from bowlsense.render.ffmpeg import ffmpeg_exe
+
+    def clip(name: str, extra: list[str]) -> Path:
+        out = tmp_path / name
+        subprocess.run(
+            [ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "lavfi",
+             "-i", "testsrc=size=64x48:rate=30", "-t", "0.2", *extra, str(out)],
+            check=True,
+        )  # fmt: skip
+        return out
+
+    tagged = clip("slowmo.mp4", ["-metadata", "com.android.capture.fps=240.000000",
+                                 "-movflags", "use_metadata_tags"])  # fmt: skip
+    assert capture_fps_from_metadata(tagged) == pytest.approx(240.0)
+    assert capture_fps_from_metadata(clip("plain.mp4", [])) is None

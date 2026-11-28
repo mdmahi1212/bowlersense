@@ -46,6 +46,25 @@ and the same bowlers appear on both sides of every split. Re-run it with
 
 The automatic crease check finds no-balls but raises false alarms. Calibrate the crease (4 clicks) for a decisive result.
 
+## Your uploads, checked frame by frame (final run)
+
+| Clip | Release frame | Verdict |
+|---|---|---|
+| Pat Cummins (slow motion) | 147: ball just leaving the hand (was 107, the gather) | correct |
+| Jofra Archer, first clip | 961: bowling arm over the top (was 917, the front arm) | correct |
+| Video Project 3 | 116: arm over the top (was 69, the gather) | correct |
+| Jofra Archer, second clip | 642: front arm up in the gather; the ball leaves at about 690 | **wrong**: slow motion over-estimated (10x) widened the ball search |
+| WhatsApp aerial replay | right bowler now; slow-motion replay saved at 30 fps not recognised | set "Slow motion" on upload |
+| Empty webcam recording, stick-figure animation | rejected (no bowler) | correct |
+
+Also added: a phone's real capture rate is read from the video file (Android
+`com.android.capture.fps`) instead of being estimated. None of the uploaded clips carry it
+(they were re-encoded by editors or downloads), but original phone slow-motion files do.
+
+Tried and not shipped: repairing left/right label flips between frames. On the 84 held-out
+test deliveries it changed nothing at a strict threshold and cut bowling-arm accuracy from
+94.0% to 92.9% at a looser one.
+
 ## Training data
 
 * `C:\dev\dataset` (40 match videos, 279 labelled releases): trained the release model, bowler
