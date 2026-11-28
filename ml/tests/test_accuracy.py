@@ -91,11 +91,13 @@ def _arm_seq(z_wrist: float | None) -> PoseSequence:
                         frames=frames)  # fmt: skip
 
 
-def test_elbow_uses_3d_depth_when_lifted() -> None:
+def test_elbow_uses_3d_depth_only_when_asked() -> None:
     flat = _arm_seq(None)
-    assert not arm_is_3d(flat) and np.allclose(elbow_angles(flat), 180.0)
+    assert not arm_is_3d(flat) and np.allclose(elbow_angles(flat, use_3d=True), 180.0)
     bent = _arm_seq(-50.0)  # forearm swings 50 px towards the camera: a 135 deg elbow
-    assert arm_is_3d(bent) and np.allclose(elbow_angles(bent), 135.0)
+    assert arm_is_3d(bent) and np.allclose(elbow_angles(bent, use_3d=True), 135.0)
+    # 2D by default: lifted depth read worse than 2D on real releases
+    assert np.allclose(elbow_angles(bent), 180.0)
 
 
 @pytest.fixture()

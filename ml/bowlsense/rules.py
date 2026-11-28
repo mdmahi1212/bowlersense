@@ -28,9 +28,11 @@ def _t(frames: Sequence[int], fps: float) -> list[float]:
 
 
 def throwing(d: DeliveryMetrics, fps: float, cfg: RulesSettings) -> RuleResult:
-    """Illegal bowling action: elbow extension from its most-flexed point (after the arm
-    passes horizontal) to ball release, against the limit (15 deg). 2D video is screening:
-    ILLEGAL needs a verified measurement clearly beyond the limit plus its error margin."""
+    """Illegal bowling action (ICC regulation): elbow extension between the bowling arm
+    reaching horizontal and ball release, hyperextension excluded, against the limit
+    (15 deg). 2D video is screening: ILLEGAL needs a verified measurement clearly beyond the
+    limit plus its error margin; a range that crosses the limit because the release frame is
+    only estimated is INCONCLUSIVE."""
     leg = d.legality
     base = {
         "rule_id": "THROWING",
@@ -74,6 +76,16 @@ def throwing(d: DeliveryMetrics, fps: float, cfg: RulesSettings) -> RuleResult:
         f"Extension {ext:.1f} deg (limit {leg.threshold_deg:.0f} deg, measurement margin "
         f"+-{margin:.0f} deg at {fps:.0f} fps)."
     )
+    if leg.extension_range_deg is not None:
+        lo, hi = leg.extension_range_deg
+        evidence.append(
+            f"Release estimated, not seen: {lo:.1f}-{hi:.1f} deg across its uncertainty."
+        )
+    if leg.straddles_limit():  # the uncertain release frame alone decides it
+        return RuleResult(**base, result="INCONCLUSIVE", measurement=round(ext, 1),
+                          confidence="low", reliability="estimated", reason=leg.verdict_text,
+                          evidence=evidence, frames=abs_frames,
+                          timestamps_s=_t(abs_frames, fps))  # fmt: skip
     if not leg.screened:  # camera angle / fps / phases make it unreliable
         result = "LEGAL" if ext <= leg.threshold_deg else "INCONCLUSIVE"
         reliability = "estimated"

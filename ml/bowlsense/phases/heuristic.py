@@ -93,6 +93,27 @@ def find_release(wrist: FloatArray, shoulder: FloatArray, fps: float, refine_fra
     return lo + int(np.nanargmin(heights))
 
 
+def refine_release(
+    wrist: FloatArray,
+    shoulder: FloatArray,
+    fps: float,
+    centre: int,
+    radius: int,
+    refine_frames: int,
+) -> int:
+    """``find_release`` restricted to ``centre +- radius`` frames: turns a coarse release
+    (e.g. the learned model's, made on a subsampled clip) into a frame-precise one. Keeps
+    ``centre`` if the wrist isn't usable there."""
+    n = wrist.shape[0]
+    lo, hi = _clamp(centre - radius, n), _clamp(centre + radius, n)
+    near = np.full_like(wrist, np.nan)
+    near[lo : hi + 1] = wrist[lo : hi + 1]
+    try:
+        return find_release(near, shoulder, fps, refine_frames)
+    except PhaseDetectionError:
+        return centre
+
+
 def find_arm_horizontal(shoulder: FloatArray, elbow: FloatArray, release: int) -> int | None:
     """The last frame before release where the upper arm crosses horizontal going up."""
     elev = elevation_angle(shoulder, elbow)

@@ -42,14 +42,15 @@ def arm_is_3d(seq: PoseSequence) -> bool:
     return float(np.mean(have)) >= ARM_3D_MIN_COVERAGE
 
 
-def elbow_angles(seq: PoseSequence) -> FloatArray:
+def elbow_angles(seq: PoseSequence, use_3d: bool = False) -> FloatArray:
     """Bowling-arm elbow angle per frame (180 = straight); ``NaN`` where a joint is missing.
 
-    Measured in 3D when the sequence has MotionBERT depth (``pose.lift_3d``), which removes
-    the foreshortening a 2D camera sees when the arm swings towards or away from it."""
+    2D by default. ``use_3d`` measures in MotionBERT's lifted 3D when the sequence has depth;
+    it is off because on 275 labelled real releases the lifted elbow read a median 147 deg
+    (10% below 60 deg) against 160 deg in 2D, for arms that are nearly straight there."""
     arm = seq.bowling_arm
     names = [joint(arm, "bowling", p) for p in ("shoulder", "elbow", "wrist")]
-    if arm_is_3d(seq):
+    if use_3d and arm_is_3d(seq):
         return joint_angle(*(_track3(seq, n) for n in names))
     return joint_angle(*(keypoint_track(seq, n) for n in names))
 
@@ -74,10 +75,41 @@ def foreshortened(seq: PoseSequence, min_ratio: float) -> FloatArray:
     return out
 
 
+def without_hyperextension(
+    seq: PoseSequence, angles: FloatArray, side_min_deg: float
+) -> FloatArray:
+    """Elbow angles with hyperextension removed, as the ICC regulation requires.
+
+    An inside angle can't tell an elbow bent the normal way from one bent backwards past
+    straight (hyperextension), so a hyperextending arm would read as a bend that then
+    "straightens". The side the elbow bends to is the sign of the 2D cross product of the
+    upper arm and the forearm; the normal (flexion) side is the one taken by the clearly bent
+    frames (more than ``side_min_deg`` from straight, which hyperextension never reaches).
+    Frames bent to the other side are hyperextension and count as straight (180 deg)."""
+    arm = seq.bowling_arm
+    sh, el, wr = (
+        keypoint_track(seq, joint(arm, "bowling", p)) for p in ("shoulder", "elbow", "wrist")
+    )
+    upper, fore = el - sh, wr - el
+    cross = upper[:, 0] * fore[:, 1] - upper[:, 1] * fore[:, 0]
+    bend = 180.0 - angles
+    clear = np.isfinite(cross) & np.isfinite(bend) & (bend > side_min_deg)
+    if not clear.any():
+        return angles  # never clearly bent: the side can't be told (and it hardly matters)
+    side = np.sign(float(np.sum(np.sign(cross[clear]))))
+    if side == 0:
+        return angles
+    backwards = np.isfinite(cross) & (np.sign(cross) == -side)
+    return np.where(backwards, 180.0, angles)
+
+
 def reliable_elbow_angles(seq: PoseSequence, settings: LegalitySettings) -> FloatArray:
     """Elbow angles with the foreshortened frames removed (``NaN``), so a single frame where
-    the arm points at the camera can't fake a bend and a "straightening"."""
-    angles = elbow_angles(seq)
+    the arm points at the camera can't fake a bend and a "straightening", and with
+    hyperextension counted as straight (``without_hyperextension``)."""
+    angles = elbow_angles(seq, settings.use_3d_elbow)
+    if not (settings.use_3d_elbow and arm_is_3d(seq)):
+        angles = without_hyperextension(seq, angles, settings.flexion_side_min_deg)
     return np.where(foreshortened(seq, settings.min_segment_ratio), np.nan, angles)
 
 
@@ -241,18 +273,19 @@ def legality_verdict(
     arm, is the likely cause. A bowler is never called illegal on an unreliable measurement."""
     if problems and flagged:
         return "cannot_judge", (
-            f"Can't confirm: {extension:.1f} deg of straightening was measured (over the "
+            f"Inconclusive: {extension:.1f} deg of straightening was measured (over the "
             f"{limit:.0f} deg limit), but " + "; ".join(problems) + ", so it is likely the "
             "camera angle rather than the arm. Re-film side-on at 120+ fps to check."
         )
     if flagged:
         text = (
-            f"Not legal: the elbow straightened {extension:.1f} deg, more than the {limit:.0f} deg "
-            "limit."
+            f"Above limit: the elbow straightened {extension:.1f} deg, more than the "
+            f"{limit:.0f} deg limit."
         )
     else:
         text = (
-            f"Legal: the elbow straightened {extension:.1f} deg, within the {limit:.0f} deg limit."
+            f"Within limit: the elbow straightened {extension:.1f} deg, within the "
+            f"{limit:.0f} deg limit."
         )
     if problems:
         text += (
@@ -262,63 +295,105 @@ def legality_verdict(
     return ("not_legal" if flagged else "legal"), text
 
 
+NOTE = "2D video screening only. The official ICC test uses 3D motion capture."
+
+
+def _not_measured(
+    settings: LegalitySettings, text: str, reason: str, release_deg: float | None = None
+) -> LegalityResult:
+    """A delivery whose elbow extension can't be measured: no verdict either way."""
+    return LegalityResult(
+        elbow_extension_deg=0.0,
+        threshold_deg=settings.elbow_extension_threshold_deg,
+        flagged=False,
+        screened=False,
+        measured=False,
+        verdict="cannot_judge",
+        verdict_text=text,
+        not_screened_reason=reason,
+        confidence="low",
+        note=NOTE,
+        front_foot_no_ball=None,
+        release_elbow_deg=release_deg,
+    )
+
+
+def _extension_to(
+    angles: FloatArray, ah: int, end: int, fps: float, settings: LegalitySettings
+) -> tuple[float, FloatArray]:
+    """Extension over ``[ah, end]`` and the fitted angles it was read from."""
+    fitted = fitted_elbow_angles(angles, ah, end, fps, settings)
+    return elbow_extension(fitted, ah, end), fitted
+
+
 def assess_legality(
     seq: PoseSequence,
     phases: PhaseEvents,
     settings: LegalitySettings,
     raw: PoseSequence | None = None,
     popping_crease: Sequence[Point] | None = None,
+    release_window: int = 0,
 ) -> LegalityResult:
-    """Screen the bowling action: elbow extension vs threshold, plus no-ball if calibrated.
+    """Screen the bowling action as the ICC regulation defines it: how far the elbow
+    straightens from the moment the bowling arm reaches horizontal until the ball is
+    released (hyperextension excluded), against the 15 deg limit; plus no-ball if calibrated.
 
     ``seq`` is the cleaned (smoothed) sequence. ``raw`` is the same clip gated and gap-filled
-    but not smoothed (``clean_sequence(..., smooth=False)``); when given, elbow angles come
-    from it, so general smoothing doesn't flatten the extension. Either way the angles are
-    then fitted over the AH-release window (``fitted_elbow_angles``).
+    but not smoothed; when given, elbow angles come from it, so general smoothing doesn't
+    flatten the extension. The angles are then fitted over the window
+    (``fitted_elbow_angles``; on synthetic bowlers this is 2.6 deg mean error against 7.6 deg
+    for raw angles, which jitter pushes upwards).
 
-    Elbow angles only move in the image plane from a side-on camera, so other views cap
-    confidence at "low". Clips that can't support a trustworthy measurement are reported as
-    not screened: the verdict still follows the angle, but ``screened`` is False and the
-    text says why it is unverified; see ``screening_problems``.
+    The window must start at a real arm-horizontal: if it can't be found the delivery is not
+    measured (no stand-in window). ``release_window`` is how uncertain the release frame is
+    (+- frames; 0 = exact, e.g. the ball seen leaving the hand): the extension is also read
+    with the release at both ends, and when that range crosses the limit the result is
+    inconclusive. Clips that can't support a trustworthy measurement (camera angle, frame
+    rate, ...) are unverified and never called over the limit; see ``screening_problems``.
     """
     measured_seq = raw if raw is not None else seq
     angles = reliable_elbow_angles(measured_seq, settings)
-    estimated_ah = not _arm_horizontal_plausible(seq, phases, settings)
-    if estimated_ah:  # use a fixed window before release instead of an impossible AH
-        ah = max(0, phases.release - max(2, round(settings.fallback_window_s * seq.fps)))
-        phases = phases.model_copy(update={"arm_horizontal": ah})
-    try:
-        fitted = fitted_elbow_angles(
-            angles, phases.arm_horizontal, phases.release, seq.fps, settings
+    limit = settings.elbow_extension_threshold_deg
+    n = angles.shape[0]
+    rel = phases.release
+    lo = max(0, rel - 2)
+    at_release = angles[lo : rel + 3]
+    release_deg = float(np.nanmedian(at_release)) if np.isfinite(at_release).any() else None
+    if not _arm_horizontal_plausible(seq, phases, settings):
+        return _not_measured(
+            settings,
+            "Not measurable: the moment the bowling arm reaches horizontal (where the ICC "
+            "measurement starts) couldn't be found in this clip, so the straightening can't "
+            "be measured. Film side-on with the whole arm action in view.",
+            "Not measured: arm-horizontal (the start of the ICC window) wasn't found.",
+            release_deg,
         )
-        extension = elbow_extension(fitted, phases.arm_horizontal, phases.release)
+    ah = phases.arm_horizontal
+    try:
+        extension, fitted = _extension_to(angles, ah, rel, seq.fps, settings)
+        ext_range: tuple[float, float] | None = None
+        if release_window > 0:
+            early = max(ah + 1, rel - release_window)
+            late = min(n - 1, rel + release_window)
+            ext_range = (
+                _extension_to(angles, ah, early, seq.fps, settings)[0] if early < rel
+                else extension,
+                _extension_to(angles, ah, late, seq.fps, settings)[0] if late > rel
+                else extension,
+            )  # fmt: skip
     except InvalidInputError as err:  # elbow hidden around release: report, don't abort
-        return LegalityResult(
-            elbow_extension_deg=0.0,
-            threshold_deg=settings.elbow_extension_threshold_deg,
-            flagged=False,
-            screened=False,
-            measured=False,
-            verdict="cannot_judge",
-            verdict_text=(
-                "Can't measure: the bowling elbow isn't visible around release in this clip, so "
-                "there is no angle to judge. Film side-on with the bowling arm in view."
-            ),
-            not_screened_reason=f"Not measured: {err}",
-            confidence="low",
-            note="2D video screening only. The official ICC test uses 3D motion capture.",
-            front_foot_no_ball=None,
+        return _not_measured(
+            settings,
+            "Not measurable: the bowling elbow isn't visible between arm-horizontal and "
+            "release in this clip, so there is no angle to judge. Film side-on with the "
+            "bowling arm in view.",
+            f"Not measured: {err}",
+            release_deg,
         )
     confidence = _confidence(seq, phases, settings)
-    note = "2D video screening only. The official ICC test uses 3D motion capture."
-    if arm_is_3d(raw if raw is not None else seq):
+    note = NOTE
+    if settings.use_3d_elbow and arm_is_3d(measured_seq):
         note += " The elbow was measured in 3D estimated from the video (MotionBERT)."
-    if estimated_ah:
-        confidence = "low"
-        note += (
-            f" Arm-horizontal couldn't be found reliably, so the elbow was measured over the "
-            f"last {settings.fallback_window_s * 1000:.0f} ms before release."
-        )
     if seq.view not in ("side", "unknown"):
         confidence = "low"
         note += " Elbow angles are only reliable from a side-on camera."
@@ -328,59 +403,46 @@ def assess_legality(
         reason = "Unverified: " + "; ".join(problems) + "."
         note += " " + reason
         confidence = "low"
-    limit = settings.elbow_extension_threshold_deg
-    lo = max(0, phases.release - 2)
-    at_release = angles[lo : phases.release + 3]
-    release_deg = float(np.nanmedian(at_release)) if np.isfinite(at_release).any() else None
     if release_deg is not None and release_deg < settings.min_release_elbow_deg:
-        return LegalityResult(
-            elbow_extension_deg=extension,
-            threshold_deg=limit,
-            flagged=False,
-            screened=False,
-            measured=False,
-            verdict="cannot_judge",
-            verdict_text=(
-                f"Can't judge: the elbow measures {release_deg:.0f} deg at release, but a "
-                "bowling arm is almost straight there, so the arm wasn't tracked correctly in "
-                "this clip (often the camera angle). Film side-on with the arm clearly in view."
-            ),
-            not_screened_reason=reason,
-            confidence="low",
-            note=note,
-            front_foot_no_ball=None,
-            release_elbow_deg=release_deg,
-        )
+        return _not_measured(
+            settings,
+            f"Not measurable: the elbow measures {release_deg:.0f} deg at release, but a "
+            "bowling arm is almost straight there, so the arm wasn't tracked correctly in "
+            "this clip (often the camera angle). Film side-on with the arm clearly in view.",
+            reason or "Not measured: the arm wasn't tracked correctly at release.",
+            release_deg,
+        ).model_copy(update={"note": note, "elbow_extension_deg": extension})
     if extension > settings.screen_max_plausible_deg:  # no elbow does that: a tracking error
-        return LegalityResult(
-            elbow_extension_deg=extension,
-            threshold_deg=limit,
-            flagged=False,
-            screened=False,
-            measured=False,
-            verdict="cannot_judge",
-            verdict_text=(
-                f"Can't judge: the measured {extension:.0f} deg is more than an elbow can "
-                "straighten, so the arm wasn't tracked correctly in this clip. Film side-on "
-                "with the bowling arm clearly in view."
-            ),
-            not_screened_reason=reason,
-            confidence="low",
-            note=note,
-            front_foot_no_ball=None,
-        )
-    verdict, verdict_text = legality_verdict(extension, limit, extension > limit, problems)
-    flagged = verdict == "not_legal"  # only a verified measurement is flagged
-    win = fitted[phases.arm_horizontal : phases.release + 1]
+        return _not_measured(
+            settings,
+            f"Not measurable: the measured {extension:.0f} deg is more than an elbow can "
+            "straighten, so the arm wasn't tracked correctly in this clip. Film side-on "
+            "with the bowling arm clearly in view.",
+            reason or "Not measured: implausible straightening (tracking error).",
+            release_deg,
+        ).model_copy(update={"note": note, "elbow_extension_deg": extension})
+    win = fitted[ah : rel + 1]
     k = int(np.nanargmax(win)) if np.isfinite(win).any() else 0
     bent = int(np.nanargmin(win[: k + 1])) if np.isfinite(win[: k + 1]).any() else 0
+    straddle = ext_range is not None and ext_range[0] <= limit < ext_range[1]
+    if straddle and ext_range is not None:
+        verdict: Literal["legal", "not_legal", "cannot_judge"] = "cannot_judge"
+        verdict_text = (
+            f"Inconclusive: the elbow straightened {ext_range[0]:.1f}-{ext_range[1]:.1f} deg "
+            f"depending on the exact release frame (estimated to +-{release_window} frames), "
+            f"which crosses the {limit:.0f} deg limit. Mark the release frame by hand, or "
+            "film so the ball is visible leaving the hand, to decide."
+        )
+    else:
+        verdict, verdict_text = legality_verdict(extension, limit, extension > limit, problems)
     return LegalityResult(
         release_elbow_deg=release_deg,
         most_bent_deg=float(win[bent]) if np.isfinite(win[bent]) else None,
-        most_bent_frame=phases.arm_horizontal + bent,
+        most_bent_frame=ah + bent,
         elbow_extension_deg=extension,
+        extension_range_deg=ext_range,
         threshold_deg=limit,
-        flagged=flagged,
+        flagged=verdict == "not_legal",  # only a verified, decisive measurement is flagged
         screened=not problems,
         verdict=verdict,
         verdict_text=verdict_text,

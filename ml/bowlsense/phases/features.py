@@ -10,10 +10,13 @@ visibility channel saying so.
 from __future__ import annotations
 
 import numpy as np
+import numpy.typing as npt
 
 from bowlsense.geometry.angles import FloatArray, keypoint_array, midpoint
 from bowlsense.geometry.body import side_of
 from bowlsense.schemas import KEYPOINT_NAMES, PoseSequence
+
+IntArray = npt.NDArray[np.int64]
 
 FEATURE_VERSION = 1
 _PARTS = ("shoulder", "elbow", "wrist", "hip", "knee", "ankle", "heel", "toe", "eye", "ear")
@@ -39,6 +42,26 @@ def torso_length(xy: FloatArray, names: list[str]) -> float:
     d = np.linalg.norm(sh - hp, axis=1)
     d = d[np.isfinite(d) & (d > 0)]
     return float(np.median(d)) if d.size else float("nan")
+
+
+RESAMPLE_MIN_RATIO = 1.5  # only resample when the clip is clearly faster than the training rate
+
+
+def resample_for_model(
+    seq: PoseSequence, fps_trained: float | None
+) -> tuple[PoseSequence, IntArray]:
+    """The frames a model trained at ``fps_trained`` expects: a high-fps (or slowed-down)
+    clip is subsampled to about that rate, so a recurrent model sees a delivery spread over
+    the same number of steps it learned on. Returns the subsequence and, for each of its
+    frames, the index of the original frame (identity when no resampling is needed)."""
+    n = len(seq.frames)
+    if not fps_trained or fps_trained <= 0 or seq.fps < fps_trained * RESAMPLE_MIN_RATIO:
+        return seq, np.arange(n)
+    step = seq.fps / fps_trained
+    idx = np.unique(np.round(np.arange(0.0, n, step)).astype(np.int64))
+    idx = idx[idx < n]
+    sub = seq.model_copy(update={"frames": [seq.frames[i] for i in idx], "fps": seq.fps / step})
+    return sub, idx
 
 
 def frame_features(seq: PoseSequence) -> FloatArray:

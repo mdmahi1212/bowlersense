@@ -21,7 +21,12 @@ from typing import Any
 import numpy as np
 
 from bowlsense.errors import ModelNotFoundError
-from bowlsense.phases.features import FEATURE_VERSION, N_FEATURES, frame_features
+from bowlsense.phases.features import (
+    FEATURE_VERSION,
+    N_FEATURES,
+    frame_features,
+    resample_for_model,
+)
 from bowlsense.schemas import PoseSequence
 
 PHASE_NAMES: tuple[str, ...] = ("before", "bowling", "after")
@@ -57,6 +62,7 @@ class PhasePrediction:
     release: int
     release_confidence: float  # softmax probability mass within +-1 frame of the argmax
     phase: np.ndarray  # per-frame phase index
+    step_frames: float = 1.0  # clip frames per model step (>1 when the clip was subsampled)
 
 
 class PhaseModel:
@@ -77,19 +83,30 @@ class PhaseModel:
         self.net.eval()
 
     def predict(self, seq: PoseSequence) -> PhasePrediction:
-        """Release frame and per-frame phases for one sequence."""
+        """Release frame and per-frame phases for one sequence.
+
+        The network was trained at ``meta["fps_trained"]`` (30 fps match footage); faster or
+        slowed-down clips are subsampled to that rate first and the answer is mapped back to
+        this clip's frames, so the release is good to about one training frame (refine it at
+        full rate with ``refine_release``)."""
         import torch
 
-        x = torch.tensor(frame_features(seq), dtype=torch.float32)[None]
+        sub, idx = resample_for_model(seq, self.meta.get("fps_trained"))
+        x = torch.tensor(frame_features(sub), dtype=torch.float32)[None]
         with torch.no_grad():
             phase_logits, release_logits = self.net(x)
         probs = torch.softmax(release_logits[0], dim=0).numpy()
-        release = int(np.argmax(probs))
-        lo, hi = max(0, release - 1), min(len(probs), release + 2)
+        k = int(np.argmax(probs))
+        lo, hi = max(0, k - 1), min(len(probs), k + 2)
+        sub_phase = phase_logits[0].argmax(dim=1).numpy()
+        # each original frame takes the phase of the nearest preceding sampled frame
+        nearest = np.clip(np.searchsorted(idx, np.arange(len(seq.frames)), side="right") - 1,
+                          0, len(idx) - 1)  # fmt: skip
         return PhasePrediction(
-            release=release,
+            release=int(idx[k]),
             release_confidence=float(probs[lo:hi].sum()),
-            phase=phase_logits[0].argmax(dim=1).numpy(),
+            phase=sub_phase[nearest],
+            step_frames=float(seq.fps / sub.fps),
         )
 
 

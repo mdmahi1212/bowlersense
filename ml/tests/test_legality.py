@@ -21,7 +21,7 @@ from bowlsense.geometry.angles import keypoint_track
 from bowlsense.geometry.body import estimate_height_px, joint
 from bowlsense.phases.heuristic import detect_phases
 from bowlsense.pose.smoothing import clean_sequence
-from bowlsense.schemas import LegalityResult, PhaseEvents, PoseSequence
+from bowlsense.schemas import FramePose, Keypoint, LegalityResult, PhaseEvents, PoseSequence
 from synth.skeleton_gen import SynthParams, SynthResult, generate
 
 logging.getLogger("bowlsense.phases.heuristic").setLevel(logging.ERROR)
@@ -242,18 +242,20 @@ def test_untrustworthy_clips_are_unverified() -> None:
         assert res.note.startswith(ICC_NOTE) and "Unverified" in res.note
         # a 22 deg throw on an untrustworthy clip is never called "not legal": can't confirm
         assert res.verdict == "cannot_judge" and not res.flagged and res.measured
-        assert res.verdict_text.startswith("Can't confirm:") and needle in res.verdict_text
+        assert res.verdict_text.startswith("Inconclusive:") and needle in res.verdict_text
 
     leg = s.legality
     check(seq, r.phases, leg.model_copy(update={"screen_min_fps": 200.0}), "fps")
     check(seq.model_copy(update={"view": "front"}), r.phases, leg, "side-on")
+    # the ICC window starts at arm-horizontal: when it can't be placed (before the delivery
+    # stride, or impossibly early) the delivery is not measured, with no stand-in window
     stride_after = r.phases.model_copy(update={"bfc": r.phases.release + 1, "confidence": 0.2})
-    check(seq, stride_after, leg, "after the delivery stride")
-    # an impossible arm-horizontal falls back to the last 80 ms before release (low confidence)
     early = r.phases.model_copy(update={"arm_horizontal": r.phases.bfc - 30, "confidence": 0.2})
-    res = assess_legality(seq, early, leg)
-    assert res.screened and res.confidence == "low" and "last 80 ms" in res.note
-    assert res.verdict == "not_legal" and res.elbow_extension_deg > 15.0
+    for broken in (stride_after, early):
+        res = assess_legality(seq, broken, leg)
+        assert not res.measured and res.verdict == "cannot_judge" and not res.flagged
+        assert "arm-horizontal" in (res.not_screened_reason or "")
+        assert res.verdict_text.startswith("Not measurable:")
     impossible = assess_legality(
         seq, r.phases, leg.model_copy(update={"screen_max_plausible_deg": 10.0})
     )
@@ -266,14 +268,14 @@ def test_unverified_clips_are_never_called_illegal() -> None:
         r = generate(SynthParams(elbow_extension_deg=ext, fps=120.0))
         res = assess_legality(clean_sequence(r.sequence, s.pose), r.phases, s.legality)
         assert res.verdict == verdict
-        word = "Legal:" if verdict == "legal" else "Not legal:"
+        word = "Within limit:" if verdict == "legal" else "Above limit:"
         assert res.verdict_text.startswith(word) and "15 deg limit" in res.verdict_text
     r = generate(SynthParams(elbow_extension_deg=22.0, fps=120.0))
     seq = clean_sequence(r.sequence, s.pose).model_copy(update={"view": "front"})
     res = assess_legality(seq, r.phases, s.legality)
     # front-on: over the limit can't be confirmed (likely the camera angle), never "not legal"
     assert res.verdict == "cannot_judge" and not res.flagged and not res.screened
-    assert res.verdict_text.startswith("Can't confirm:") and "side-on" in res.verdict_text
+    assert res.verdict_text.startswith("Inconclusive:") and "side-on" in res.verdict_text
     legal = generate(SynthParams(elbow_extension_deg=8.0, fps=120.0))
     seq = clean_sequence(legal.sequence, s.pose).model_copy(update={"view": "front"})
     res = assess_legality(seq, legal.phases, s.legality)
@@ -293,3 +295,55 @@ def test_saved_unverified_not_legal_is_upgraded_to_cant_confirm() -> None:
         verdict="not_legal", verdict_text="Not legal: ...", confidence="high",
     )  # fmt: skip
     assert ok.verdict == "not_legal" and ok.flagged  # verified measurements are kept
+
+
+def _bent_arm_seq(cross_signs: list[float], bends: list[float]) -> PoseSequence:
+    """Bowling arm with the forearm bent by ``bends`` deg to the side ``cross_signs``."""
+    frames = []
+    for i, (sgn, bend) in enumerate(zip(cross_signs, bends, strict=True)):
+        a = np.radians(bend) * sgn
+        el = (100.0, 100.0)
+        wr = (el[0] + 50 * np.cos(a), el[1] + 50 * np.sin(a))  # upper arm points +x
+        kps = {
+            "r_shoulder": Keypoint(x=50.0, y=100.0, z=None, conf=0.9),
+            "r_elbow": Keypoint(x=el[0], y=el[1], z=None, conf=0.9),
+            "r_wrist": Keypoint(x=float(wr[0]), y=float(wr[1]), z=None, conf=0.9),
+        }
+        frames.append(FramePose(frame_idx=i, t=i / 120.0, keypoints=kps))
+    return PoseSequence(fps=120.0, width=400, height=300, view="side", bowling_arm="right",
+                        frames=frames)  # fmt: skip
+
+
+def test_hyperextension_counts_as_straight() -> None:
+    from bowlsense.analysis.legality import elbow_angles, without_hyperextension
+
+    # bent 40 and 30 deg the normal way, then 10 deg backwards (hyperextension)
+    seq = _bent_arm_seq([1, 1, 1, -1, -1], [40, 30, 20, 10, 8])
+    angles = elbow_angles(seq)
+    assert np.allclose(angles, [140, 150, 160, 170, 172])
+    fixed = without_hyperextension(seq, angles, 20.0)
+    assert np.allclose(fixed, [140, 150, 160, 180, 180])
+    # the measured straightening stops at straight: 40 deg of flexion, no more
+    assert elbow_extension(fixed, 0, 4) == pytest.approx(40.0)
+
+
+def test_never_clearly_bent_arm_is_left_alone() -> None:
+    from bowlsense.analysis.legality import elbow_angles, without_hyperextension
+
+    seq = _bent_arm_seq([1, -1, 1, -1], [5, 4, 6, 3])
+    angles = elbow_angles(seq)
+    assert np.allclose(without_hyperextension(seq, angles, 20.0), angles)
+
+
+def test_release_uncertainty_crossing_the_limit_is_inconclusive() -> None:
+    s = load_settings()
+    r = generate(SynthParams(elbow_extension_deg=16.0, fps=240.0))
+    seq = clean_sequence(r.sequence, s.pose)
+    exact = assess_legality(seq, r.phases, s.legality)
+    assert exact.extension_range_deg is None
+    wide = assess_legality(seq, r.phases, s.legality, release_window=12)
+    lo, hi = wide.extension_range_deg or (0.0, 0.0)
+    assert lo < hi and lo <= wide.elbow_extension_deg <= hi
+    if lo <= 15.0 < hi:
+        assert wide.verdict == "cannot_judge" and wide.measured and not wide.flagged
+        assert wide.verdict_text.startswith("Inconclusive:")

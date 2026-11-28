@@ -9,6 +9,12 @@ video:
   min_bowler_visible_frac: 0.70
   min_mean_keypoint_conf: 0.5
   front_view_width_ratio: 0.12   # shoulder width / body height above this in the run-up = front/behind
+  # when the run-up doesn't settle the view, a head in profile around release = side-on:
+  side_nose_offset: 0.13        # nose this far (torso lengths, image x) from the ear midpoint...
+  side_nose_ratio: 1.6          # ...and at least this many times the ear-to-ear width,
+  side_nose_offset_strong: 0.2  # ...or this far on its own
+  head_window_s: 0.6            # measured this long either side of release
+  head_min_conf: 0.3            # from ears detected with at least this confidence
   approach_size_change: 0.15     # bowler grows (front) / shrinks (behind) by this fraction over the run-up
   # Slow-motion clips (filmed fast, saved at 25-60 fps): real fps = file fps x slow-down factor.
   slowmo_expected_arm_dps: 1700.0  # typical peak bowling-arm rotation (deg/s), side view
@@ -20,6 +26,13 @@ detect:
   accurate_yolo_model: yolo11x.pt # used by the accurate profile (pose.accuracy)
   min_size_frac: 0.4              # ignore people under 40% of the tallest person's size when picking the bowler
   dominant_mover_ratio: 2.0       # someone moving 2x more than anyone else is the bowler (0 = off)
+  # bowler check: the chosen person must show a bowling arm action (a wrist well above the
+  # shoulders); if not, the other people are tested and the one who bowls is taken instead
+  action_min_raise: 0.15     # wrist above shoulder by this fraction of the person's height
+  action_margin: 0.08        # ...and this much more than the first pick's, to switch
+  action_candidates: 6       # longest tracks tested
+  action_sample_fps: 30      # pose sampled at about this rate (file time) while testing
+  action_min_conf: 0.3       # wrists and shoulders detected with at least this confidence
   person_conf: 0.3
   tracker: bytetrack.yaml         # bundled with ultralytics
   min_track_frames: 10            # shorter tracks are ignored when picking the bowler
@@ -67,6 +80,7 @@ phases:
   model_file: phase_model.pt
   accurate_model_file: phase_model_accurate.pt  # release model for the accurate pose profile
   release_refine_frames: 3          # refine release to the wrist-height peak within +-N frames
+  release_estimate_window_s: 0.01  # an estimated release is good to about +-10 ms (synthetic high fps: mean 7.3, p90 8.3 ms); legality checks both ends
   ffc_window_s: 0.4                 # search for front-foot contact this long before release
   bfc_window_s: 0.35                # search for back-foot contact this long before ffc
   min_ffc_before_release_s: 0.07    # front foot lands at least this long before release...
@@ -88,14 +102,15 @@ legality:
   high_conf_fps: 200          # confidence "high" needs this fps...
   high_conf_keypoint: 0.7     # ...and mean elbow/wrist keypoint confidence above this
   medium_conf_fps: 120        # "medium" needs this fps; below it is "low"
+  flexion_side_min_deg: 20    # frames bent more than this show which way the elbow flexes; bends the other way = hyperextension, excluded
+  use_3d_elbow: false        # MotionBERT 3D elbow read worse than 2D on 275 real releases (median 147 vs 160 deg)
   fit_degree: 3               # elbow angle is fitted with this polynomial around AH..release
   fit_pad_s: 0.02             # ...extending the fit this far either side of the window
   # Screening is only done (and a delivery only flagged) when the measurement can be trusted:
   screen_min_fps: 60          # below this the elbow straightens within a frame or two
   screen_views: [side, unknown]  # elbow angles are foreshortened from front-on/behind
   screen_min_phase_confidence: 0.5  # phase events out of order (0.2) -> wrong window
-  screen_max_window_s: 0.3    # arm-horizontal -> release takes ~0.05-0.15 s in real bowling...
-  fallback_window_s: 0.08     # ...so when AH is impossible, measure this long before release
+  screen_max_window_s: 0.3    # arm-horizontal -> release takes ~0.05-0.15 s; a longer window means AH was not found (not measured)
   screen_max_plausible_deg: 45  # more elbow straightening than this is a tracking error
   min_segment_ratio: 0.75       # ignore frames where an arm segment looks <75% of its length (pointing at the camera)
   min_release_elbow_deg: 140    # an elbow under this at release is a tracking error, not a bowling arm

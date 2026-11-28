@@ -3,13 +3,23 @@ import { cn } from "@/lib/utils";
 
 type Verdict = LegalityResult["verdict"];
 
+/** The four ICC-screening outcomes: elbow extension between arm-horizontal and release
+ *  within the 15 deg limit, above it, inconclusive (measured but unreliable or straddling the
+ *  limit), or not measurable from this video. */
 export const VERDICT_STYLE: Record<Verdict, { word: string; cls: string }> = {
-  legal: { word: "LEGAL", cls: "border-good/40 bg-good/10 text-good" },
-  not_legal: { word: "NOT LEGAL", cls: "border-bad/40 bg-bad/10 text-bad" },
-  cannot_judge: { word: "CAN'T JUDGE", cls: "border-border bg-surface-2 text-muted" },
+  legal: { word: "WITHIN LIMIT", cls: "border-good/40 bg-good/10 text-good" },
+  not_legal: { word: "ABOVE LIMIT", cls: "border-bad/40 bg-bad/10 text-bad" },
+  cannot_judge: { word: "INCONCLUSIVE", cls: "border-border bg-surface-2 text-muted" },
 };
+export const NOT_MEASURABLE = "NOT MEASURABLE";
 
-/** One verdict for a session: not legal if any delivery is, else legal if any could be judged. */
+/** The word for one result: ``cannot_judge`` is "not measurable" when nothing was measured. */
+export function verdictWord(verdict: Verdict, measured = true): string {
+  return verdict === "cannot_judge" && !measured ? NOT_MEASURABLE : VERDICT_STYLE[verdict].word;
+}
+
+/** One verdict for a session: above the limit if any delivery is (one illegal ball is never
+ *  averaged away), else within it if any delivery was judged, else inconclusive. */
 export function sessionVerdict(verdicts: Verdict[]): Verdict {
   if (verdicts.includes("not_legal")) return "not_legal";
   if (verdicts.includes("legal")) return "legal";
@@ -23,12 +33,14 @@ export function VerdictWord({
   verdict,
   size = "lg",
   verified = true,
+  measured = true,
 }: {
   verdict: Verdict;
   size?: "lg" | "sm";
   verified?: boolean;
+  measured?: boolean;
 }) {
-  const v = VERDICT_STYLE[verdict];
+  const v = { ...VERDICT_STYLE[verdict], word: verdictWord(verdict, measured) };
   const colour =
     verdict === "legal" ? "text-good" : verdict === "not_legal" ? "text-bad" : "text-muted";
   if (size === "lg") {
@@ -43,7 +55,9 @@ export function VerdictWord({
         >
           {v.word}
         </span>
-        {!verified && <span className="kicker !text-warn">Unverified</span>}
+        {!verified && measured && verdict !== "cannot_judge" && (
+          <span className="kicker !text-warn">Unverified</span>
+        )}
       </span>
     );
   }

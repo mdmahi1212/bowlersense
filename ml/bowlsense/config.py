@@ -66,6 +66,11 @@ class VideoSettings(_Section):
     min_bowler_visible_frac: float = Field(ge=0, le=1)
     min_mean_keypoint_conf: float = Field(ge=0, le=1)
     front_view_width_ratio: float = Field(gt=0)
+    side_nose_offset: float = Field(default=0.13, gt=0)
+    side_nose_ratio: float = Field(default=1.6, gt=0)
+    side_nose_offset_strong: float = Field(default=0.2, gt=0)
+    head_window_s: float = Field(default=0.6, gt=0)
+    head_min_conf: float = Field(default=0.3, ge=0, le=1)
     approach_size_change: float = Field(gt=0)
     slowmo_expected_arm_dps: float = Field(gt=0)
     slowmo_expected_wrist_hps: float = Field(gt=0)
@@ -94,6 +99,11 @@ class DetectSettings(_Section):
     min_track_frames: int = Field(ge=1)
     min_size_frac: float = Field(default=0.4, ge=0, lt=1)
     dominant_mover_ratio: float = Field(default=2.0, ge=0)
+    action_min_raise: float = Field(default=0.15)
+    action_margin: float = Field(default=0.08, ge=0)
+    action_candidates: int = Field(default=6, ge=1)
+    action_sample_fps: float = Field(default=30.0, gt=0)
+    action_min_conf: float = Field(default=0.3, ge=0, le=1)
     selector_model: str = Field(min_length=1)
     stitch_max_gap_s: float = Field(ge=0)
     stitch_max_overlap_s: float = Field(default=0.25, ge=0)
@@ -158,7 +168,7 @@ class PhaseSettings(_Section):
     contact_mode: Literal["vertical", "2d", "hybrid"] = "vertical"
     contact_side_factor: float = Field(default=3.0, gt=0)
     ball_release: bool = True  # refine the release by the ball leaving the hand
-    release_estimate_window_s: float = Field(default=0.03, gt=0)  # +- for estimated releases
+    release_estimate_window_s: float = Field(default=0.01, gt=0)  # +- for estimated releases
     ball_refine_window_s: float = Field(default=0.12, gt=0, le=1)
     ball_hand_radius_h: float = Field(default=0.1, gt=0, le=0.5)
     ball_leave_frames: int = Field(default=2, ge=1)
@@ -191,9 +201,10 @@ class LegalitySettings(_Section):
     screen_views: tuple[Literal["side", "front", "behind", "unknown"], ...] = Field(min_length=1)
     screen_min_phase_confidence: float = Field(ge=0, le=1)
     screen_max_window_s: float = Field(gt=0)
-    fallback_window_s: float = Field(gt=0)
     screen_max_plausible_deg: float = Field(gt=0)
     min_segment_ratio: float = Field(default=0.75, gt=0, le=1)
+    use_3d_elbow: bool = False
+    flexion_side_min_deg: float = Field(default=20.0, gt=0, lt=90)
     min_release_elbow_deg: float = Field(default=140.0, ge=0, le=180)
 
 

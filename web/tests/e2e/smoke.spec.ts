@@ -16,7 +16,7 @@ test("upload a synthetic delivery and see the results", async ({ page }) => {
 
   await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId("technique-score")).toBeVisible({ timeout: 200_000 });
-  await expect(page.getByTestId("legality-verdict").first()).toHaveText("NOT LEGAL");
+  await expect(page.getByTestId("legality-verdict").first()).toHaveText("ABOVE LIMIT");
   await expect(page.getByTestId("coach-report")).toContainText("not medical advice");
   await expect(page.getByTestId("quality-card")).toBeVisible();
   await expect(page.getByTestId("view-arm-card")).toBeVisible();

@@ -24,8 +24,20 @@ from bowlsense.analysis.injury import assess_injury, injury_features
 from bowlsense.analysis.legality import assess_legality
 from bowlsense.analysis.noball import detect_no_ball, rough_speed_kmh
 from bowlsense.config import Settings
+from bowlsense.detect.action import (
+    action_evidence,
+    arm_raise,
+    better_bowler,
+    box_height,
+    candidate_tracks,
+)
 from bowlsense.detect.ball import YoloBallDetector, track_ball
-from bowlsense.detect.person import match_anchor, select_bowler, track_people_in_video
+from bowlsense.detect.person import (
+    PersonTrack,
+    match_anchor,
+    select_bowler,
+    track_people_in_video,
+)
 from bowlsense.detect.selector import load_selector
 from bowlsense.errors import (
     BowlSenseError,
@@ -53,10 +65,10 @@ from bowlsense.io.quality import (
 from bowlsense.io.slowmo import SlowMotion, estimate_slowmo, retime
 from bowlsense.io.video import VideoInfo, iter_frames, probe_video, read_frame
 from bowlsense.phases.ball_release import refine_release_with_ball
-from bowlsense.phases.heuristic import detect_phases
+from bowlsense.phases.heuristic import detect_phases, refine_release
 from bowlsense.phases.model import load_phase_model
 from bowlsense.phases.seqclf import load_classifier
-from bowlsense.pose.base import load_backend
+from bowlsense.pose.base import PoseBackend, load_backend
 from bowlsense.pose.smoothing import clean_sequence
 from bowlsense.render.clipping import ClipWindow, clip_windows, find_releases, sub_sequence
 from bowlsense.rules import with_rules
@@ -208,6 +220,7 @@ def extract_pose(
             dominant_ratio=settings.detect.dominant_mover_ratio,
         )  # fmt: skip
         track_id, used_backend = bowler.track_id, name
+        people: PeopleTracks | None = None
         if people_out is not None:
             people = PeopleTracks(
                 width=info.width, height=info.height, fps=info.fps,
@@ -222,14 +235,31 @@ def extract_pose(
             people_out.parent.mkdir(parents=True, exist_ok=True)
             people_out.write_text(people.model_dump_json(), encoding="utf-8")
         pose = load_backend(name, settings.pose, models)
-        empty = dict.fromkeys(KEYPOINT_NAMES)
-        frames: list[FramePose] = []
-        for idx, frame in iter_frames(video):
-            box = bowler.box_at(idx)
-            kps = pose.estimate(frame, box) if box is not None else dict(empty)
-            frames.append(FramePose(frame_idx=idx, t=idx / info.fps, keypoints=kps))
+        frames = _track_pose(video, bowler, pose, info.fps)
         if not frames:
             raise InvalidInputError(f"No frames could be decoded from {video.name}.")
+        if bowler_track_id is None:  # automatic pick: make sure this person actually bowls
+            det = settings.detect
+            mine = action_evidence([
+                arm_raise(f.keypoints, box_height(bowler, f.frame_idx), det.action_min_conf)
+                for f in frames if bowler.box_at(f.frame_idx) is not None
+            ])  # fmt: skip
+            switch = better_bowler(
+                bowler, mine,
+                candidate_tracks(tracks, det.min_track_frames, det.min_size_frac,
+                                 det.action_candidates),
+                video, pose, max(1, round(info.fps / det.action_sample_fps)),
+                det.action_min_conf, det.action_min_raise, det.action_margin,
+            )  # fmt: skip
+            if switch is not None:
+                log.info("bowler: switched from track %d to track %d (arm action)",
+                         bowler.track_id, switch.track_id)  # fmt: skip
+                bowler = switch
+                track_id = bowler.track_id
+                frames = _track_pose(video, bowler, pose, info.fps)
+                if people is not None and people_out is not None:
+                    people = people.model_copy(update={"chosen_track_id": bowler.track_id})
+                    people_out.write_text(people.model_dump_json(), encoding="utf-8")
         seq = PoseSequence(fps=info.fps, width=info.width, height=info.height, frames=frames)
 
     if saved_factor is not None:
@@ -281,7 +311,7 @@ def extract_pose(
             "): check it under 'Camera view & bowling arm' and re-analyse if it's wrong."
         )
     window = runup_window(cleaned, settings.body, release=first_release)
-    view = camera_view or estimate_view(cleaned, window, settings.video)
+    view = camera_view or estimate_view(cleaned, window, settings.video, release=first_release)
     warnings += check_pose(seq, _visible_frames(seq), settings.video)
     log.info("front end: %s arm (%s), %s view, %d warning(s)", arm, arm_result.method, view,
              len(warnings))  # fmt: skip
@@ -309,6 +339,17 @@ def extract_pose(
         arm_confident=arm_confident,
         view_source="user" if camera_view else "estimated",
     )
+
+
+def _track_pose(video: Path, track: PersonTrack, pose: PoseBackend, fps: float) -> list[FramePose]:
+    """The pose model on ``track``'s box in every frame of the video (empty where unseen)."""
+    empty = dict.fromkeys(KEYPOINT_NAMES)
+    frames: list[FramePose] = []
+    for idx, frame in iter_frames(video):
+        box = track.box_at(idx)
+        kps = pose.estimate(frame, box) if box is not None else dict(empty)
+        frames.append(FramePose(frame_idx=idx, t=idx / fps, keypoints=kps))
+    return frames
 
 
 def models_used(settings: Settings, backend: str) -> dict[str, str]:
@@ -379,16 +420,33 @@ def analyze_delivery(
         # The learned model finds the release robustly on low-fps match footage; the rules
         # are frame-precise on clean high-fps clips. Use the rules when they agree with the
         # model to within ``phases.model_agreement_s``, else trust the model.
-        guess = load_phase_model(models / settings.phases.model_file).predict(seq).release
+        pred = load_phase_model(models / settings.phases.model_file).predict(seq)
+        guess = pred.release
+        if pred.step_frames > 1.0:  # model ran on a subsampled clip: refine at full rate
+            arm = seq.bowling_arm
+            guess = refine_release(
+                keypoint_track(seq, joint(arm, "bowling", "wrist")),
+                keypoint_track(seq, joint(arm, "bowling", "shoulder")),
+                seq.fps, guess, int(np.ceil(pred.step_frames)),
+                settings.phases.release_refine_frames,
+            )  # fmt: skip
         by_rules = detect_phases(seq, height, settings.phases, raw=unsmoothed)
         tolerance = round(settings.phases.model_agreement_s * seq.fps)
         learned_release = None if abs(by_rules.release - guess) <= tolerance else guess
     phases = detect_phases(seq, height, settings.phases, raw=unsmoothed, release=learned_release)
     type_file = models / settings.delivery.type_model_file
     delivery_type = classify_delivery_type(seq, phases.release, type_file)
-    legality = assess_legality(
-        seq, phases, settings.legality, raw=unsmoothed, popping_crease=popping_crease
+    # the release is exact when given (seen leaving the hand, or set by the user); otherwise
+    # it is estimated to +- release_estimate_window_s, which legality takes into account
+    release_window = (
+        0
+        if release is not None
+        else max(1, round(settings.phases.release_estimate_window_s * seq.fps))
     )
+    legality = assess_legality(
+        seq, phases, settings.legality, raw=unsmoothed, popping_crease=popping_crease,
+        release_window=release_window,
+    )  # fmt: skip
     try:
         alignment = assess_alignment(seq, phases, settings.alignment, raw=unsmoothed)
     except PoseQualityError as err:  # shoulders/hips hidden: report it, don't abort
@@ -661,7 +719,7 @@ def release_event(
     exact = analysis.release_source in ("ball", "user")
     est_window = 0
     if not exact:
-        secs = settings.phases.release_estimate_window_s if settings else 0.03
+        secs = settings.phases.release_estimate_window_s if settings else 0.01
         est_window = max(1, round(secs * clip.fps))
     return ReleaseEvent(
         frame=absolute, t=round(absolute / clip.fps, 4) if clip.fps else 0.0,

@@ -264,6 +264,14 @@ class LegalityResult(_Model):
     release_elbow_deg: float | None = None  # elbow angle at release (180 = straight)
     most_bent_deg: float | None = None  # most-bent elbow angle the straightening is measured from
     most_bent_frame: int | None = None
+    # straightening with the release placed at the early and late ends of its uncertainty
+    # (``None`` when the release frame is exact); a range across the limit is inconclusive
+    extension_range_deg: tuple[float, float] | None = None
+
+    def straddles_limit(self) -> bool:
+        """True when the release uncertainty alone decides the verdict."""
+        r = self.extension_range_deg
+        return r is not None and r[0] <= self.threshold_deg < r[1]
 
     @model_validator(mode="after")
     def _verdict_from_angle(self) -> LegalityResult:
@@ -275,14 +283,19 @@ class LegalityResult(_Model):
             self.flagged = False
             self.verdict = "cannot_judge"
             self.verdict_text = (
-                f"Can't confirm: {self.elbow_extension_deg:.1f} deg of straightening was "
+                f"Inconclusive: {self.elbow_extension_deg:.1f} deg of straightening was "
                 f"measured (over the {self.threshold_deg:.0f} deg limit), but this clip can't "
                 "be measured reliably, so it is likely the camera angle rather than the arm. "
                 "Re-film side-on at 120+ fps to check."
             )
-        if self.verdict == "cannot_judge" and self.measured and not over:
+        if (
+            self.verdict == "cannot_judge"
+            and self.measured
+            and not over
+            and not (self.straddles_limit())
+        ):
             flagged = False
-            word = "Not legal" if flagged else "Legal"
+            word = "Above limit" if flagged else "Within limit"
             rel = "more than" if flagged else "within"
             why = self.not_screened_reason or "Unverified: the clip can't be measured reliably."
             why = why.replace("Not screened:", "Unverified:")

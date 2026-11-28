@@ -226,7 +226,12 @@ function Workspace({
         deck={`Release at frame ${d.phases.release}, ${d.release_source === "user" ? "set by you" : "auto-detected"}. ${out.analysis_fps.toFixed(0)} fps real time, ${arm}-arm.`}
         aside={
           <>
-            <VerdictWord verdict={d.legality.verdict} size="sm" verified={d.legality.screened} />
+            <VerdictWord
+              verdict={d.legality.verdict}
+              size="sm"
+              verified={d.legality.screened}
+              measured={d.legality.measured}
+            />
             <span className="h-4 w-px bg-border" />
             <NavBtn href={pos > 0 ? `/deliveries/${ids[pos - 1]}` : null}>← Previous</NavBtn>
             <NavBtn href={pos >= 0 && pos < ids.length - 1 ? `/deliveries/${ids[pos + 1]}` : null}>
@@ -495,7 +500,11 @@ function Workspace({
           {tab === "Legality" && (
             <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
               <div className="space-y-4">
-                <VerdictWord verdict={d.legality.verdict} verified={d.legality.screened} />
+                <VerdictWord
+                  verdict={d.legality.verdict}
+                  verified={d.legality.screened}
+                  measured={d.legality.measured}
+                />
                 <p className="text-[15px] leading-relaxed">
                   {d.legality.verdict_text.split(" Unverified:")[0]}
                 </p>
@@ -506,16 +515,18 @@ function Workspace({
                       /^(Unverified|Not measured):\s*/,
                       "",
                     )}{" "}
-                    An unreliable measurement can say &ldquo;legal (unverified)&rdquo; but never
-                    &ldquo;not legal&rdquo;. Re-film side-on at 120+ fps to confirm.
+                    An unreliable measurement can say &ldquo;within limit (unverified)&rdquo; but
+                    never &ldquo;above limit&rdquo;. Re-film side-on at 120+ fps to confirm.
                   </p>
                 )}
                 {d.legality.release_elbow_deg != null && d.legality.most_bent_deg != null && (
                   <div className="border-y border-border py-3 text-sm">
                     <p className="kicker mb-2">How the verdict is measured</p>
                     <p className="leading-relaxed">
-                      The rule is about how much the arm <b>straightens</b>, not how straight it is
-                      at release. The elbow was most bent at{" "}
+                      The ICC rule measures how much the elbow <b>straightens</b> from the moment
+                      the bowling arm reaches horizontal until the ball is released (bending
+                      backwards past straight, hyperextension, doesn&apos;t count). It is not about
+                      how straight the arm is at release. The elbow was most bent at{" "}
                       <button
                         type="button"
                         onClick={() => jump(d.legality.most_bent_frame ?? d.phases.arm_horizontal)}
@@ -533,8 +544,19 @@ function Workspace({
                       </button>
                       : it straightened{" "}
                       <b className="tabular">{d.legality.elbow_extension_deg.toFixed(1)}°</b>{" "}
-                      against the {d.legality.threshold_deg.toFixed(0)}° limit. Click either angle
-                      to check that frame yourself.
+                      against the {d.legality.threshold_deg.toFixed(0)}° limit
+                      {d.legality.extension_range_deg && (
+                        <>
+                          {" "}
+                          (
+                          <span className="tabular">
+                            {d.legality.extension_range_deg[0].toFixed(1)}–
+                            {d.legality.extension_range_deg[1].toFixed(1)}°
+                          </span>{" "}
+                          across the estimated release frame)
+                        </>
+                      )}
+                      . Click either angle to check that frame yourself.
                     </p>
                   </div>
                 )}

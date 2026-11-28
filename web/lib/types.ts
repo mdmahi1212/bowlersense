@@ -346,6 +346,7 @@ export interface LegalityResult {
   release_elbow_deg: number | null;
   most_bent_deg: number | null;
   most_bent_frame: number | null;
+  extension_range_deg: [number, number] | null;
 }
 /**
  * Module C: technique faults for one delivery.

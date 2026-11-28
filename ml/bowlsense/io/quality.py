@@ -60,18 +60,70 @@ def check_pose(seq: PoseSequence, bowler_frames: int, settings: VideoSettings) -
     return warnings
 
 
-def estimate_view(seq: PoseSequence, runup: tuple[int, int], settings: VideoSettings) -> View:
-    """Side vs front vs behind from the run-up.
+def head_profile(
+    seq: PoseSequence, centre: int, half_s: float, min_conf: float
+) -> tuple[float, float] | None:
+    """(ear-to-ear width, nose offset from the ear midpoint), both image-x over torso length,
+    medians within ``centre +- half_s``.
 
-    Running across a side-on camera, the shoulders are seen edge-on (narrow); running
-    towards or away from the camera they're seen at full width. Front vs behind: a bowler
-    approaching the camera grows, one running away shrinks. When size barely changes
-    (telephoto lens), left/right shoulder order decides: facing the camera, a person's
-    right shoulder is on the image left.
+    A bowler keeps looking at the target through the delivery, so the head is a steadier
+    clue to the camera angle than the shoulders (which turn during the action). Seen from
+    the side the head is in profile: the ears overlap and the nose sticks out past them.
+    From in front or behind, the nose sits between the ears. None when the head or torso
+    isn't visible."""
+    h = max(1, round(half_s * seq.fps))
+    widths, offsets = [], []
+    for f in seq.frames[max(0, centre - h) : centre + h + 1]:
+        k = f.keypoints
+        le, re_, nose = k.get("l_ear"), k.get("r_ear"), k.get("nose")
+        ls, rs, lh, rh = (k.get(n) for n in ("l_shoulder", "r_shoulder", "l_hip", "r_hip"))
+        if not (le and re_ and nose and ls and rs and lh and rh):
+            continue
+        if min(le.conf, re_.conf) < min_conf:
+            continue
+        torso = float(np.hypot((ls.x + rs.x - lh.x - rh.x) / 2, (ls.y + rs.y - lh.y - rh.y) / 2))
+        if torso > 0:
+            widths.append(abs(le.x - re_.x) / torso)
+            offsets.append(abs(nose.x - (le.x + re_.x) / 2) / torso)
+    if not widths:
+        return None
+    return float(np.median(widths)), float(np.median(offsets))
+
+
+def estimate_view(
+    seq: PoseSequence,
+    runup: tuple[int, int],
+    settings: VideoSettings,
+    release: int | None = None,
+) -> View:
+    """Side vs front vs behind.
+
+    From the run-up: running across a side-on camera, the shoulders are seen edge-on
+    (narrow); running towards or away from the camera they're seen at full width. Front vs
+    behind: a bowler approaching the camera grows, one running away shrinks.
+
+    When the run-up says little (no run-up in the clip, or no clear approach towards or away
+    from the camera) and ``release`` is given, the head decides: a head in profile around
+    release (``head_profile``: the nose well out past the ears) means a side-on camera. Without
+    that, the shoulder order decides: facing the camera, a person's right shoulder is on the
+    image left.
     """
+
+    def by_head() -> View | None:
+        if release is None:
+            return None
+        head = head_profile(seq, release, settings.head_window_s, settings.head_min_conf)
+        if head is None:
+            return None
+        width, offset = head
+        profile = offset >= settings.side_nose_offset_strong or (
+            offset >= settings.side_nose_offset and offset >= settings.side_nose_ratio * width
+        )
+        return "side" if profile else None
+
     start, stop = runup
     if stop - start < 2:
-        return "unknown"
+        return by_head() or "unknown"
     l_sh = keypoint_track(seq, "l_shoulder")[start:stop]
     r_sh = keypoint_track(seq, "r_shoulder")[start:stop]
     nose = keypoint_track(seq, "nose")[start:stop, 1]
@@ -81,7 +133,7 @@ def estimate_view(seq: PoseSequence, runup: tuple[int, int], settings: VideoSett
     size = ankles - nose
     ok = np.isfinite(size) & (size > 0) & np.isfinite(l_sh[:, 0]) & np.isfinite(r_sh[:, 0])
     if ok.sum() < 2:
-        return "unknown"
+        return by_head() or "unknown"
     width = np.abs(l_sh[ok, 0] - r_sh[ok, 0]) / size[ok]
     if float(np.median(width)) < settings.front_view_width_ratio:
         return "side"
@@ -92,6 +144,9 @@ def estimate_view(seq: PoseSequence, runup: tuple[int, int], settings: VideoSett
         return "front"
     if change < -settings.approach_size_change:
         return "behind"
+    head = by_head()
+    if head is not None:
+        return head
     order = np.median(r_sh[ok, 0] - l_sh[ok, 0])
     return "front" if order < 0 else "behind"
 

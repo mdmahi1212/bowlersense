@@ -42,13 +42,18 @@ describe("person picker", () => {
   });
 });
 
-import { sessionVerdict, VERDICT_STYLE } from "@/components/LegalityVerdict";
+import { sessionVerdict, VERDICT_STYLE, verdictWord } from "@/components/LegalityVerdict";
 
 describe("legality verdict", () => {
-  it("says NOT LEGAL if any delivery is, LEGAL if any could be judged, else CAN'T JUDGE", () => {
+  it("is above the limit if any delivery is, within it if any was judged, else inconclusive", () => {
     expect(sessionVerdict(["legal", "not_legal", "cannot_judge"])).toBe("not_legal");
     expect(sessionVerdict(["legal", "cannot_judge"])).toBe("legal");
     expect(sessionVerdict(["cannot_judge"])).toBe("cannot_judge");
-    expect(VERDICT_STYLE.not_legal.word).toBe("NOT LEGAL");
+  });
+  it("uses the four ICC screening outcomes", () => {
+    expect(VERDICT_STYLE.legal.word).toBe("WITHIN LIMIT");
+    expect(VERDICT_STYLE.not_legal.word).toBe("ABOVE LIMIT");
+    expect(verdictWord("cannot_judge", true)).toBe("INCONCLUSIVE");
+    expect(verdictWord("cannot_judge", false)).toBe("NOT MEASURABLE");
   });
 });

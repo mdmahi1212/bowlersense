@@ -229,18 +229,20 @@ function Results({
             <VerdictWord
               verdict={sessionVerdict(ds.map((d) => d.legality.verdict))}
               verified={allVerified}
+              measured={ds.some((d) => d.legality.measured)}
             />
           </div>
           <p className="mt-5 max-w-xl font-display text-xl leading-snug">
             The elbow straightened at most{" "}
             <span className="tabular text-accent">{fmt(maxExt, 1, "°")}</span> between
             arm-horizontal and release, against a {limit.toFixed(0)}° limit
-            {ds.length > 1 && ` (${ds.length - flagged} legal, ${flagged} not legal)`}.
+            {ds.length > 1 && ` (each delivery judged on its own: ${flagged} above the limit)`}.
           </p>
           <p className="mt-2 max-w-xl text-sm text-muted">
-            Legality is about how much the arm <i>straightens</i> during delivery, not how straight
-            it is at release, so a near-straight arm at release can still be over the limit if it
-            was bent just before. Open a delivery to see both angles.
+            The ICC rule measures how much the elbow <i>straightens</i> from arm-horizontal to ball
+            release (hyperextension excluded), not how straight it is at release: a near-straight
+            arm at release can still be over the limit if it was bent just before. Open a delivery
+            to see both angles.
           </p>
           {!allVerified && reason && (
             <p className="mt-4 max-w-xl border-l-2 border-warn pl-4 text-sm leading-relaxed text-muted">
@@ -434,6 +436,7 @@ function Results({
                     verdict={d.legality.verdict}
                     size="sm"
                     verified={d.legality.screened}
+                    measured={d.legality.measured}
                   />
                   <span className="tabular ml-2 text-sm">
                     {fmt(extensionOf(d.legality), 1, "°")}
@@ -494,6 +497,7 @@ function Results({
                       verdict={d.legality.verdict}
                       size="sm"
                       verified={d.legality.screened}
+                      measured={d.legality.measured}
                     />
                   </div>
                   <p className="tabular text-xs text-muted">

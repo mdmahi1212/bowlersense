@@ -16,7 +16,12 @@ import numpy as np
 
 from bowlsense.errors import ModelNotFoundError
 from bowlsense.geometry.angles import FloatArray
-from bowlsense.phases.features import FEATURE_VERSION, N_FEATURES, frame_features
+from bowlsense.phases.features import (
+    FEATURE_VERSION,
+    N_FEATURES,
+    frame_features,
+    resample_for_model,
+)
 from bowlsense.schemas import PoseSequence
 
 Layout = Literal["raw", "role"]
@@ -73,9 +78,11 @@ class SequenceClassifier:
         self.net.eval()
 
     def predict_proba(self, seq: PoseSequence) -> dict[str, float]:
-        """Class name -> probability."""
+        """Class name -> probability. Clips faster than the training rate (30 fps match
+        footage) are subsampled to it first."""
         import torch
 
+        seq, _ = resample_for_model(seq, self.meta.get("fps_trained", 30.0))
         x = torch.tensor(sequence_features(seq, self.layout), dtype=torch.float32)[None]
         with torch.no_grad():
             p = torch.softmax(self.net(x)[0], dim=0).numpy()

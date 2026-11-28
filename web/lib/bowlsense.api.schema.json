@@ -2784,6 +2784,28 @@
           ],
           "default": null,
           "title": "Most Bent Frame"
+        },
+        "extension_range_deg": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Extension Range Deg"
         }
       },
       "required": [
@@ -2800,7 +2822,8 @@
         "measured",
         "release_elbow_deg",
         "most_bent_deg",
-        "most_bent_frame"
+        "most_bent_frame",
+        "extension_range_deg"
       ],
       "title": "LegalityResult",
       "type": "object"
