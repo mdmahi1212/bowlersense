@@ -20,6 +20,7 @@ import logging
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict
+from scipy.signal import medfilt
 
 from bowlsense.config import Settings
 from bowlsense.errors import BowlSenseError
@@ -54,6 +55,10 @@ def wrist_peak_hps(cleaned: PoseSequence, settings: Settings) -> float | None:
     return float(np.nanpercentile(speed, 99)) / height
 
 
+GLITCH_FILTER = 5
+MIN_ARM_LENGTH_FRAC = 0.6  # arm length on screen, vs its usual, to trust its angle
+
+
 def arm_peak_dps(cleaned: PoseSequence) -> float | None:
     """Peak rotation speed (deg/s at the file's frame rate) of the bowling arm (shoulder ->
     wrist line) in the image; ``None`` if the arm is never seen long enough."""
@@ -61,12 +66,24 @@ def arm_peak_dps(cleaned: PoseSequence) -> float | None:
     shoulder = keypoint_track(cleaned, joint(arm, "bowling", "shoulder"))
     wrist = keypoint_track(cleaned, joint(arm, "bowling", "wrist"))
     ok = np.isfinite(shoulder).all(axis=1) & np.isfinite(wrist).all(axis=1)
+    length = np.linalg.norm(wrist - shoulder, axis=1)
+    if ok.sum() >= 3:
+        # when the arm points at the camera it looks short and its on-screen angle whips round
+        # far faster than the arm moves: only read the speed while the arm is seen near its
+        # full length
+        ok &= length >= MIN_ARM_LENGTH_FRAC * float(np.nanpercentile(length[ok], 95))
     speeds = []
     for start, stop in valid_runs(ok):
         if stop - start < 3:
             continue
         d = wrist[start:stop] - shoulder[start:stop]
         ang = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+        if ang.size >= 2 * GLITCH_FILTER:
+            # a 5-frame median removes one- or two-frame jumps (a camera cut, a mislabelled
+            # wrist) that would otherwise set the peak; a real arm rotation is smooth. The
+            # filter's zero-padded ends are dropped, or they would make spikes of their own.
+            edge = GLITCH_FILTER // 2
+            ang = medfilt(ang, GLITCH_FILTER)[edge:-edge]
         speeds.append(np.abs(np.gradient(ang)) * cleaned.fps)
     if not speeds:
         return None

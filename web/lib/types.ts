@@ -319,10 +319,9 @@ export interface PhaseEvents {
 /**
  * Elbow-extension screening result.
  *
- * ``verdict`` is the plain answer shown to the user and always follows the measured angle:
- * ``legal`` (elbow straightened no more than the threshold) or ``not_legal`` (more).
- * ``cannot_judge`` only appears in results saved by older versions and is upgraded on load.
- * ``verdict_text`` says it in words.
+ * ``verdict``: ``legal`` (within the limit), ``not_legal`` (above it) or ``cannot_judge``
+ * (inconclusive when ``measured``, not measurable when not). ``verdict_text`` says it in
+ * words.
  *
  * ``screened`` is False when the clip can't support a trustworthy measurement (low fps,
  * camera view, phase events out of order, implausible value); the verdict is then
@@ -383,14 +382,15 @@ export interface Fault {
   explanation: string;
 }
 /**
- * Rule-based injury-risk estimate (not medical advice).
+ * Rule-based injury-risk estimate (not medical advice). ``overall`` and ``band`` are
+ * None when none of its inputs could be measured (never a made-up zero).
  *
  * This interface was referenced by `BowlSense`'s JSON-Schema
  * via the `definition` "InjuryRisk".
  */
 export interface InjuryRisk {
-  overall: number;
-  band: "low" | "medium" | "high";
+  overall: number | null;
+  band: ("low" | "medium" | "high") | null;
   components: RiskComponent[];
   top_drivers: string[];
   notes: string[];

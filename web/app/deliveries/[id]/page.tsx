@@ -742,7 +742,13 @@ function Workspace({
           )}
           {tab === "Injury load" && (
             <div className="grid items-start gap-10 xl:grid-cols-[240px_minmax(0,1fr)]">
-              <RiskGauge score={d.injury.overall} />
+              {d.injury.overall == null ? (
+                <p className="text-sm text-muted">
+                  Injury load not measurable in this clip: none of its inputs are visible.
+                </p>
+              ) : (
+                <RiskGauge score={d.injury.overall} />
+              )}
               <BodyRiskMap
                 injury={d.injury}
                 bowlingArm={arm}

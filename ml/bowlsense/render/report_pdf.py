@@ -124,6 +124,9 @@ def _ball_text(a: DeliveryAnalysis) -> str:
     return ", ".join(parts) if parts else "; ".join(a.ball.notes) or "n/a"
 
 
+OUTCOME = {"legal": "WITHIN LIMIT", "not_legal": "ABOVE LIMIT", "cannot_judge": "INCONCLUSIVE"}
+
+
 def _injury_rows(risk: InjuryRisk) -> list[list[str]]:
     rows = [["Component", "Score", "Weight", "Drivers"]]
     for c in risk.components:
@@ -192,9 +195,13 @@ def build_report(data: ReportInput, path: Path, chart_dir: Path, threshold_deg: 
                     if a.faults.technique_score is None
                     else f"{a.faults.technique_score:.0f} / 100"
                 ),
-                f"{a.injury.overall:.0f} ({a.injury.band})",
                 (
-                    f"{'NOT LEGAL' if leg.flagged else 'LEGAL'}: "
+                    "not measured"
+                    if a.injury.overall is None
+                    else f"{a.injury.overall:.0f} ({a.injury.band})"
+                ),
+                (
+                    f"{OUTCOME[leg.verdict] if leg.measured else 'NOT MEASURABLE'}: "
                     f"{leg.elbow_extension_deg:.1f} deg (limit {leg.threshold_deg:.0f}; "
                     + (f"{leg.confidence} confidence)" if leg.screened else "unverified)")
                 ),

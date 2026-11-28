@@ -211,10 +211,11 @@ class RiskComponent(_Model):
 
 
 class InjuryRisk(_Model):
-    """Rule-based injury-risk estimate (not medical advice)."""
+    """Rule-based injury-risk estimate (not medical advice). ``overall`` and ``band`` are
+    None when none of its inputs could be measured (never a made-up zero)."""
 
-    overall: float = Field(ge=0, le=100)
-    band: RiskBand
+    overall: float | None = Field(default=None, ge=0, le=100)
+    band: RiskBand | None = None
     components: list[RiskComponent]
     top_drivers: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
@@ -240,10 +241,9 @@ class InjuryFeatures(_Model):
 class LegalityResult(_Model):
     """Elbow-extension screening result.
 
-    ``verdict`` is the plain answer shown to the user and always follows the measured angle:
-    ``legal`` (elbow straightened no more than the threshold) or ``not_legal`` (more).
-    ``cannot_judge`` only appears in results saved by older versions and is upgraded on load.
-    ``verdict_text`` says it in words.
+    ``verdict``: ``legal`` (within the limit), ``not_legal`` (above it) or ``cannot_judge``
+    (inconclusive when ``measured``, not measurable when not). ``verdict_text`` says it in
+    words.
 
     ``screened`` is False when the clip can't support a trustworthy measurement (low fps,
     camera view, phase events out of order, implausible value); the verdict is then
@@ -275,38 +275,21 @@ class LegalityResult(_Model):
 
     @model_validator(mode="after")
     def _verdict_from_angle(self) -> LegalityResult:
-        """Bring results saved by older versions in line with the current rule: an
-        unverified measurement is never "not legal" (it can't be confirmed), and an old
-        "can't judge" with a measured angle within the limit is "legal (unverified)"."""
-        over = self.elbow_extension_deg > self.threshold_deg
-        if not self.screened and self.measured and over and self.verdict != "cannot_judge":
+        """Bring results saved by older versions in line with the current rule: a measurement
+        the clip can't verify is inconclusive, never within or above the limit."""
+        if not self.screened and self.measured and self.verdict != "cannot_judge":
+            side = "over" if self.elbow_extension_deg > self.threshold_deg else "within"
+            why = (self.not_screened_reason or "the clip can't be measured reliably").replace(
+                "Unverified: ", ""
+            )
             self.flagged = False
             self.verdict = "cannot_judge"
             self.verdict_text = (
                 f"Inconclusive: {self.elbow_extension_deg:.1f} deg of straightening was "
-                f"measured (over the {self.threshold_deg:.0f} deg limit), but this clip can't "
-                "be measured reliably, so it is likely the camera angle rather than the arm. "
-                "Re-film side-on at 120+ fps to check."
+                f"measured ({side} the {self.threshold_deg:.0f} deg limit), but "
+                f"{why.rstrip('.')}, so this video can't confirm it either way. Re-film "
+                "side-on at 120+ fps to check."
             )
-        if (
-            self.verdict == "cannot_judge"
-            and self.measured
-            and not over
-            and not (self.straddles_limit())
-        ):
-            flagged = False
-            word = "Above limit" if flagged else "Within limit"
-            rel = "more than" if flagged else "within"
-            why = self.not_screened_reason or "Unverified: the clip can't be measured reliably."
-            why = why.replace("Not screened:", "Unverified:")
-            self.flagged = flagged
-            self.verdict = "not_legal" if flagged else "legal"
-            self.verdict_text = (
-                f"{word}: the elbow straightened {self.elbow_extension_deg:.1f} deg, {rel} the "
-                f"{self.threshold_deg:.0f} deg limit. {why} Treat this as a rough guide and "
-                "re-film side-on at 120+ fps to confirm."
-            )
-            self.not_screened_reason = why
         return self
 
 

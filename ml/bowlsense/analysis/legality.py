@@ -157,12 +157,15 @@ def fitted_elbow_angles(
     t = np.arange(lo, hi + 1, dtype=np.float64)
     seg = angles[lo : hi + 1]
     ok = np.isfinite(seg)
-    if int(ok.sum()) <= settings.fit_degree:
+    if int(ok.sum()) < 2:
         raise InvalidInputError(
             "Too few frames with a visible elbow around release to measure extension. "
             "Film at 120 fps or more with the bowling arm unobstructed."
         )
-    coeffs = np.polyfit(t[ok] - arm_horizontal, seg[ok], settings.fit_degree)
+    # few frames (low fps: arm-horizontal to release can be 2-3 frames at 30 fps): fit a lower
+    # degree than configured rather than not measuring at all (such clips are unverified)
+    degree = min(settings.fit_degree, int(ok.sum()) - 1)
+    coeffs = np.polyfit(t[ok] - arm_horizontal, seg[ok], degree)
     out = np.full(n, np.nan)
     window = np.arange(arm_horizontal, release + 1, dtype=np.float64)
     out[arm_horizontal : release + 1] = np.clip(
@@ -228,12 +231,11 @@ def front_foot_no_ball(
 def _arm_horizontal_plausible(
     seq: PoseSequence, phases: PhaseEvents, settings: LegalitySettings
 ) -> bool:
-    """AH must fall inside the delivery stride (after back-foot contact, before release)
-    and no more than ``screen_max_window_s`` before release."""
+    """Arm-horizontal must come before release and no more than ``screen_max_window_s``
+    before it. It is defined by the arm alone (ICC), so it isn't checked against the foot
+    contacts, which are the least reliable events in close-ups."""
     window_s = (phases.release - phases.arm_horizontal) / seq.fps
-    return phases.bfc <= phases.arm_horizontal < phases.release and (
-        window_s <= settings.screen_max_window_s
-    )
+    return 0 <= phases.arm_horizontal < phases.release and window_s <= settings.screen_max_window_s
 
 
 def screening_problems(
@@ -267,32 +269,27 @@ def legality_verdict(
 ) -> tuple[Literal["legal", "not_legal", "cannot_judge"], str]:
     """The plain-language verdict for one delivery (2D screening, not the ICC test).
 
-    A trustworthy measurement gives legal (<= limit) or not legal (> limit). An untrustworthy
-    one (``problems``: camera angle, frame rate, ...) can still say "legal (unverified)", but
-    never "not legal": over the limit it says it can't confirm, because the camera, not the
-    arm, is the likely cause. A bowler is never called illegal on an unreliable measurement."""
-    if problems and flagged:
+    A trustworthy measurement gives within the limit (<= limit) or above it (> limit). An
+    untrustworthy one (``problems``: camera angle, frame rate, ...) is inconclusive either
+    way: on 36 labelled real clips filmed at 30 fps from in front or behind, illegal actions
+    measured about 0 deg, because such a camera can't see the elbow straighten. The measured
+    number is still given as a rough guide."""
+    if problems:
+        side = "over" if flagged else "within"
         return "cannot_judge", (
-            f"Inconclusive: {extension:.1f} deg of straightening was measured (over the "
-            f"{limit:.0f} deg limit), but " + "; ".join(problems) + ", so it is likely the "
-            "camera angle rather than the arm. Re-film side-on at 120+ fps to check."
+            f"Inconclusive: {extension:.1f} deg of straightening was measured ({side} the "
+            f"{limit:.0f} deg limit), but " + "; ".join(problems) + ", so this video can't "
+            "confirm it either way. Re-film side-on at 120+ fps to check."
         )
     if flagged:
-        text = (
+        return "not_legal", (
             f"Above limit: the elbow straightened {extension:.1f} deg, more than the "
             f"{limit:.0f} deg limit."
         )
-    else:
-        text = (
-            f"Within limit: the elbow straightened {extension:.1f} deg, within the "
-            f"{limit:.0f} deg limit."
-        )
-    if problems:
-        text += (
-            " Unverified: " + "; ".join(problems) + ". Treat this as a rough guide and re-film "
-            "side-on at 120+ fps to confirm."
-        )
-    return ("not_legal" if flagged else "legal"), text
+    return "legal", (
+        f"Within limit: the elbow straightened {extension:.1f} deg, within the "
+        f"{limit:.0f} deg limit."
+    )
 
 
 NOTE = "2D video screening only. The official ICC test uses 3D motion capture."

@@ -197,14 +197,15 @@ function Results({
   const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
   const scored = ds.map((d) => d.technique_score).filter((v): v is number => v != null);
   const technique = scored.length ? avg(scored) : null;
-  const injury = avg(ds.map((d) => d.injury.overall));
+  const risks = ds.map((d) => d.injury.overall).filter((v): v is number => v != null);
+  const injury = risks.length ? avg(risks) : null;
   const flagged = ds.filter((d) => d.legality.flagged).length;
   const allVerified = ds.every((d) => d.legality.screened);
   const measuredExt = ds.map((d) => extensionOf(d.legality)).filter((v): v is number => v != null);
   const maxExt = measuredExt.length ? Math.max(...measuredExt) : null;
   const limit = ds[0]?.legality.threshold_deg ?? 15;
   const reason = ds.find((d) => !d.legality.screened)?.legality.not_screened_reason;
-  const band = bandStyle[bandOf(injury)];
+  const band = injury == null ? null : bandStyle[bandOf(injury)];
   const faultCounts = new Map<string, number>();
   ds.forEach((d) =>
     d.faults.forEach((f) => faultCounts.set(f.name, (faultCounts.get(f.name) ?? 0) + 1)),
@@ -264,10 +265,10 @@ function Results({
           />
           <Stat
             label="Injury load"
-            value={injury.toFixed(0)}
-            unit="/100"
-            note={band.label}
-            noteCls={band.text}
+            value={injury == null ? "—" : injury.toFixed(0)}
+            unit={injury == null ? "" : "/100"}
+            note={band ? band.label : "not measurable in this clip"}
+            noteCls={band?.text}
           />
           <Stat
             label="Consistency"
@@ -295,7 +296,11 @@ function Results({
       <section className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)_minmax(0,1fr)]">
         <div className="panel p-5" data-reveal>
           <p className="kicker mb-3">Injury load</p>
-          <RiskGauge score={injury} />
+          {injury == null ? (
+            <p className="text-sm text-muted">Not measurable in this clip.</p>
+          ) : (
+            <RiskGauge score={injury} />
+          )}
         </div>
         <div className="panel p-5" data-reveal style={{ "--d": "120ms" } as React.CSSProperties}>
           <p className="kicker mb-3">Recurring faults</p>
@@ -421,7 +426,7 @@ function Results({
         <SectionHead n="01" title="Deliveries" hint="Open one to step through it frame by frame" />
         <ul className="divide-y divide-border border-b border-border">
           {ds.map((d, i) => {
-            const b = bandStyle[bandOf(d.injury.overall)];
+            const b = d.injury.overall == null ? null : bandStyle[bandOf(d.injury.overall)];
             const href = out.delivery_ids[i] ? `/deliveries/${out.delivery_ids[i]}` : null;
             return (
               <li
@@ -449,7 +454,9 @@ function Results({
                   </b>
                 </span>
                 <span className="hidden min-w-0 truncate text-sm text-muted sm:block">
-                  <span className={b.text}>{b.label} load</span>
+                  <span className={b ? b.text : "text-muted"}>
+                    {b ? `${b.label} load` : "Load not measured"}
+                  </span>
                   {d.faults.length > 0 && ` · ${d.faults.map((f) => f.name).join(", ")}`}
                   {d.speed_kmh !== null && ` · ${fmt(d.speed_kmh, 0, " km/h")}`}
                 </span>

@@ -75,7 +75,7 @@ def test_gate_raising_a_driver_never_lowers_its_component(driver: str) -> None:
                 score = _component(risk, comp)
                 assert score >= previous.get(comp, -1.0) - 1e-9, (driver, comp, value)
                 previous[comp] = score
-            assert risk.overall >= prev_overall - 1e-9
+            assert risk.overall is not None and risk.overall >= prev_overall - 1e-9
             prev_overall = risk.overall
 
 
@@ -87,6 +87,7 @@ def test_gate_mixed_action_never_lowers_lumbar() -> None:
         no = assess_injury(InjuryFeatures.model_validate({**context, "mixed_action": False}), s)
         yes = assess_injury(InjuryFeatures.model_validate({**context, "mixed_action": True}), s)
         assert _component(yes, "lumbar") >= _component(no, "lumbar")
+        assert yes.overall is not None and no.overall is not None
         assert yes.overall >= no.overall
 
 
@@ -137,11 +138,6 @@ def test_missing_components_renormalise_and_note() -> None:
     assert risk.overall == pytest.approx(100.0) and risk.band == "high"
     assert any("lumbar not assessed" in n for n in risk.notes)
     assert any("20%" in n for n in risk.notes)  # knee is 20% of the model
-
-
-def test_no_inputs_raises() -> None:
-    with pytest.raises(ValueError, match="No injury-risk input"):
-        assess_injury(InjuryFeatures(), _settings().injury)
 
 
 @pytest.mark.parametrize(
@@ -225,6 +221,7 @@ def test_synthetic_lumbar_rises_with_bad_alignment(arm: str) -> None:
     )
     assert feats.mixed_action is True
     assert _component(bad, "lumbar") > _component(good, "lumbar") + 40
+    assert bad.overall is not None and good.overall is not None
     assert bad.overall > good.overall and bad.band in ("medium", "high")
 
 
@@ -250,3 +247,9 @@ def test_arm_slot_vertical_arm() -> None:
     seq = clean_sequence(r.sequence, s.pose)
     slot = arm_slot_deg(seq, r.phases)
     assert slot is not None and slot < 5.0  # the synthetic arm swings straight overhead
+
+
+def test_nothing_measurable_is_not_scored_and_does_not_abort() -> None:
+    risk = assess_injury(InjuryFeatures(), _settings().injury)
+    assert risk.overall is None and risk.band is None and not risk.components
+    assert any("not measured" in n for n in risk.notes)

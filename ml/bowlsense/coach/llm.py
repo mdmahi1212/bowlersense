@@ -149,8 +149,12 @@ def template_report(summary: CoachSummary) -> str:
         + f" over {s.deliveries} "
         f"deliver{'y' if s.deliveries == 1 else 'ies'}. Legality: {verdict}, most elbow "
         f"straightening {s.legality_max_extension_deg:.1f} deg (limit "
-        f"{s.legality_threshold_deg:.0f}). Injury load {s.injury_overall_mean:.0f}/100 "
-        f"({s.injury_band_worst})."
+        f"{s.legality_threshold_deg:.0f}). "
+        + (
+            f"Injury load {s.injury_overall_mean:.0f}/100 ({s.injury_band_worst})."
+            if s.injury_overall_mean is not None
+            else "Injury load not measurable from this clip."
+        )
     ]
     if s.top_issues:
         lines.append("Work on:")

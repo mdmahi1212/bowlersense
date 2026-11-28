@@ -86,7 +86,11 @@ def test_hidden_shoulders_in_runup_do_not_abort_the_analysis() -> None:
     ]  # fmt: skip
     seq = r.sequence.model_copy(update={"frames": frames})
     d = analyze_delivery(seq, s)  # must not raise
-    assert d.injury.overall >= 0 and d.legality.verdict in ("legal", "not_legal", "cannot_judge")
+    assert (d.injury.overall is None or d.injury.overall >= 0) and d.legality.verdict in (
+        "legal",
+        "not_legal",
+        "cannot_judge",
+    )
 
 
 def test_unmeasurable_technique_is_none_not_an_error() -> None:

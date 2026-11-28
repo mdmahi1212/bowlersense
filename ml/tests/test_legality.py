@@ -152,9 +152,12 @@ def test_fitted_angles_recover_a_smooth_straightening() -> None:
 def test_fitted_angles_need_enough_frames() -> None:
     s = _settings().legality
     a = np.full(30, np.nan)
-    a[10:12] = 170.0
+    a[11] = 170.0  # a single visible frame can't show any straightening
     with pytest.raises(InvalidInputError, match="Too few"):
         fitted_elbow_angles(a, 10, 12, 120.0, s)
+    a[10:13] = [150.0, 160.0, 170.0]  # three frames (low fps): a lower-degree fit still measures
+    fitted = fitted_elbow_angles(a, 10, 12, 30.0, s)
+    assert elbow_extension(fitted, 10, 12) == pytest.approx(20.0, abs=0.5)
 
 
 def test_elbow_angles_follow_bowling_arm() -> None:
@@ -247,15 +250,18 @@ def test_untrustworthy_clips_are_unverified() -> None:
     leg = s.legality
     check(seq, r.phases, leg.model_copy(update={"screen_min_fps": 200.0}), "fps")
     check(seq.model_copy(update={"view": "front"}), r.phases, leg, "side-on")
-    # the ICC window starts at arm-horizontal: when it can't be placed (before the delivery
-    # stride, or impossibly early) the delivery is not measured, with no stand-in window
+    # foot contacts after release: the window itself is fine, the phases aren't -> unverified
     stride_after = r.phases.model_copy(update={"bfc": r.phases.release + 1, "confidence": 0.2})
-    early = r.phases.model_copy(update={"arm_horizontal": r.phases.bfc - 30, "confidence": 0.2})
-    for broken in (stride_after, early):
-        res = assess_legality(seq, broken, leg)
-        assert not res.measured and res.verdict == "cannot_judge" and not res.flagged
-        assert "arm-horizontal" in (res.not_screened_reason or "")
-        assert res.verdict_text.startswith("Not measurable:")
+    check(seq, stride_after, leg, "after the delivery stride")
+    # the ICC window starts at arm-horizontal: impossibly long before release -> not measured,
+    # with no stand-in window
+    early = r.phases.model_copy(
+        update={"arm_horizontal": max(0, r.phases.release - round(0.5 * seq.fps))}
+    )
+    res = assess_legality(seq, early, leg)
+    assert not res.measured and res.verdict == "cannot_judge" and not res.flagged
+    assert "arm-horizontal" in (res.not_screened_reason or "")
+    assert res.verdict_text.startswith("Not measurable:")
     impossible = assess_legality(
         seq, r.phases, leg.model_copy(update={"screen_max_plausible_deg": 10.0})
     )
@@ -279,7 +285,10 @@ def test_unverified_clips_are_never_called_illegal() -> None:
     legal = generate(SynthParams(elbow_extension_deg=8.0, fps=120.0))
     seq = clean_sequence(legal.sequence, s.pose).model_copy(update={"view": "front"})
     res = assess_legality(seq, legal.phases, s.legality)
-    assert res.verdict == "legal" and "Unverified:" in res.verdict_text  # within: still legal
+    # within the limit on an unverifiable clip is inconclusive too: front-on and 30 fps
+    # cameras read illegal actions as ~0 deg (seen on 36 labelled real clips)
+    assert res.verdict == "cannot_judge" and res.measured and not res.flagged
+    assert res.verdict_text.startswith("Inconclusive:") and "within the 15 deg" in res.verdict_text
 
 
 def test_saved_unverified_not_legal_is_upgraded_to_cant_confirm() -> None:
@@ -290,6 +299,13 @@ def test_saved_unverified_not_legal_is_upgraded_to_cant_confirm() -> None:
         verdict="not_legal", verdict_text="Not legal: ...", confidence="low",
     )  # fmt: skip
     assert old.verdict == "cannot_judge" and not old.flagged
+    old_within = LegalityResult(
+        elbow_extension_deg=3.0, threshold_deg=15.0, flagged=False, screened=False,
+        verdict="legal", verdict_text="Legal: ...", confidence="low",
+    )  # fmt: skip
+    assert old_within.verdict == "cannot_judge" and old_within.verdict_text.startswith(
+        "Inconclusive:"
+    )
     ok = LegalityResult(
         elbow_extension_deg=18.2, threshold_deg=15.0, flagged=True, screened=True,
         verdict="not_legal", verdict_text="Not legal: ...", confidence="high",

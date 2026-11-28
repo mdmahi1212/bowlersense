@@ -51,8 +51,8 @@ class CoachSummary(BaseModel):
     legality_max_extension_deg: float
     legality_threshold_deg: float
     legality_note: str
-    injury_overall_mean: float
-    injury_band_worst: str
+    injury_overall_mean: float | None
+    injury_band_worst: str | None
     injury_top_drivers: list[str]
     injury_disclaimer: str
     ball_speeds_kmh: list[float]
@@ -109,7 +109,10 @@ def summarise_session(
                 explanation=worst[4],
             )
         )
-    worst_injury = max(deliveries, key=lambda d: d.injury.overall)
+    worst_injury = max(
+        deliveries, key=lambda d: -1.0 if d.injury.overall is None else d.injury.overall
+    )
+    scored_risk = [d.injury for d in deliveries if d.injury.overall is not None]
     screened = [d for d in deliveries if d.legality.screened]
     sims: dict[str, list[float]] = defaultdict(list)
     for d in deliveries:
@@ -145,8 +148,16 @@ def summarise_session(
             "(needs a side-on camera at 60+ fps with the delivery phases found), so the "
             "verdict is a rough guide from the measured angle."
         ),
-        injury_overall_mean=float(np.mean([d.injury.overall for d in deliveries])),
-        injury_band_worst=max((d.injury.band for d in deliveries), key=_BAND_ORDER.__getitem__),
+        injury_overall_mean=(
+            float(np.mean([r.overall for r in scored_risk if r.overall is not None]))
+            if scored_risk
+            else None
+        ),
+        injury_band_worst=(
+            max((r.band for r in scored_risk if r.band is not None), key=_BAND_ORDER.__getitem__)
+            if scored_risk
+            else None
+        ),
         injury_top_drivers=worst_injury.injury.top_drivers,
         injury_disclaimer=worst_injury.injury.disclaimer,
         ball_speeds_kmh=[d.ball.speed_kmh for d in deliveries if d.ball and d.ball.speed_kmh],

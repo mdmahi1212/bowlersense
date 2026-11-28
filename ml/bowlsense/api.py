@@ -686,7 +686,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     day=rec.recorded_at or rec.created_at,
                     deliveries=len(ds),
                     technique=mean([d.technique_score for d in ds]),
-                    injury=float(np.mean([d.injury.overall for d in ds])),
+                    injury=mean([d.injury.overall for d in ds]),
                     elbow_extension_max=max(d.legality.elbow_extension_deg for d in ds),
                     release_height_pct=mean([d.release_height_pct for d in ds]),
                     stride_pct=mean([d.stride_pct for d in ds]),
@@ -1150,7 +1150,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                   else None, " deg/s")),
                 ("Release height", num(d.release_height_pct, "% of height")),
                 ("Technique", num(d.technique_score, " / 100")),
-                ("Injury load", f"{d.injury.overall:.0f} / 100 ({d.injury.band})"),
+                ("Injury load", "-" if d.injury.overall is None
+                 else f"{d.injury.overall:.0f} / 100 ({d.injury.band})"),
                 ("Speed", num(d.speed_kmh, " km/h") if d.speed_kmh is not None
                  else num(d.speed_estimate_kmh, " km/h (rough)")),
             ]  # fmt: skip

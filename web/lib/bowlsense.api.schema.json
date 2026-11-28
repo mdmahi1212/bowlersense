@@ -2492,22 +2492,38 @@
     },
     "InjuryRisk": {
       "additionalProperties": false,
-      "description": "Rule-based injury-risk estimate (not medical advice).",
+      "description": "Rule-based injury-risk estimate (not medical advice). ``overall`` and ``band`` are\nNone when none of its inputs could be measured (never a made-up zero).",
       "properties": {
         "overall": {
-          "maximum": 100,
-          "minimum": 0,
-          "title": "Overall",
-          "type": "number"
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overall"
         },
         "band": {
-          "enum": [
-            "low",
-            "medium",
-            "high"
+          "anyOf": [
+            {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "title": "Band",
-          "type": "string"
+          "default": null,
+          "title": "Band"
         },
         "components": {
           "items": {
@@ -2672,7 +2688,7 @@
     },
     "LegalityResult": {
       "additionalProperties": false,
-      "description": "Elbow-extension screening result.\n\n``verdict`` is the plain answer shown to the user and always follows the measured angle:\n``legal`` (elbow straightened no more than the threshold) or ``not_legal`` (more).\n``cannot_judge`` only appears in results saved by older versions and is upgraded on load.\n``verdict_text`` says it in words.\n\n``screened`` is False when the clip can't support a trustworthy measurement (low fps,\ncamera view, phase events out of order, implausible value); the verdict is then\nunverified and ``not_screened_reason`` says why.",
+      "description": "Elbow-extension screening result.\n\n``verdict``: ``legal`` (within the limit), ``not_legal`` (above it) or ``cannot_judge``\n(inconclusive when ``measured``, not measurable when not). ``verdict_text`` says it in\nwords.\n\n``screened`` is False when the clip can't support a trustworthy measurement (low fps,\ncamera view, phase events out of order, implausible value); the verdict is then\nunverified and ``not_screened_reason`` says why.",
       "properties": {
         "elbow_extension_deg": {
           "title": "Elbow Extension Deg",

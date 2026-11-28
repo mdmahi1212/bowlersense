@@ -121,8 +121,12 @@ def assess_injury(features: InjuryFeatures, settings: InjurySettings) -> InjuryR
         )
         weighted += weight * comp_score
         weight_total += weight
-    if weight_total == 0:
-        raise ValueError("No injury-risk input could be measured; cannot score risk.")
+    if weight_total == 0:  # nothing measurable: say so, don't invent a score or abort
+        return InjuryRisk(
+            overall=None, band=None, components=[], top_drivers=[],
+            notes=[*notes, "Injury load not measured: none of its inputs are visible in this "
+                   "clip (often the camera angle or the body out of frame)."],
+        )  # fmt: skip
     overall = weighted / weight_total
     if weight_total < 1.0 - 1e-9:
         notes.append(

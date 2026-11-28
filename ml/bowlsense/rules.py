@@ -86,9 +86,8 @@ def throwing(d: DeliveryMetrics, fps: float, cfg: RulesSettings) -> RuleResult:
                           confidence="low", reliability="estimated", reason=leg.verdict_text,
                           evidence=evidence, frames=abs_frames,
                           timestamps_s=_t(abs_frames, fps))  # fmt: skip
-    if not leg.screened:  # camera angle / fps / phases make it unreliable
-        result = "LEGAL" if ext <= leg.threshold_deg else "INCONCLUSIVE"
-        reliability = "estimated"
+    if not leg.screened:  # camera angle / fps / phases: can't confirm either way
+        result, reliability = "INCONCLUSIVE", "estimated"
     elif ext <= leg.threshold_deg:
         result, reliability = "LEGAL", "verified"
     elif ext > leg.threshold_deg + margin:
@@ -101,8 +100,8 @@ def throwing(d: DeliveryMetrics, fps: float, cfg: RulesSettings) -> RuleResult:
         "(2D video screening, not the official 3D test).",
         "POSSIBLE_VIOLATION": "Over the limit but within the measurement margin: review it "
         "(the official test uses 3D motion capture).",
-        "INCONCLUSIVE": "Over the limit, but this clip can't measure the elbow reliably (camera "
-        "angle or frame rate). Re-film side-on at 120+ fps.",
+        "INCONCLUSIVE": "This clip can't measure the elbow reliably (camera angle or frame "
+        "rate), so it can't confirm the action either way. Re-film side-on at 120+ fps.",
     }[result]
     return RuleResult(**base, result=result, measurement=round(ext, 1),
                       confidence=leg.confidence, reliability=reliability,
