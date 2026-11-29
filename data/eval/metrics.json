@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-29T01:52:57.745297Z",
+ "generated": "2026-11-29T16:28:47.015593Z",
  "classification": [
   {
    "task": "Pace vs spin",
@@ -201,8 +201,54 @@
    "notes": []
   },
   {
+   "task": "Legality on real labelled clips",
+   "description": "Legal vs illegal on 36 real clips with expert labels (Illegal Bowling Action Detection (36 labelled clips, 30 fps phone video)), net-extension procedure. The 30 fps late-release frame was chosen on these clips, so treat it as optimistic for new bowlers.",
+   "data": "real",
+   "labels": [
+    "legal",
+    "not_legal"
+   ],
+   "confusion": [
+    [
+     20,
+     1
+    ],
+    [
+     2,
+     13
+    ]
+   ],
+   "n": 36,
+   "accuracy": 0.9166666666666666,
+   "balanced_accuracy": 0.9095238095238095,
+   "macro_precision": 0.9188311688311688,
+   "macro_recall": 0.9095238095238095,
+   "macro_f1": 0.9133921411387329,
+   "weighted_f1": 0.9161988773055333,
+   "per_class": [
+    {
+     "label": "legal",
+     "precision": 0.9090909090909091,
+     "recall": 0.9523809523809523,
+     "f1": 0.9302325581395349,
+     "support": 21
+    },
+    {
+     "label": "not_legal",
+     "precision": 0.9285714285714286,
+     "recall": 0.8666666666666667,
+     "f1": 0.896551724137931,
+     "support": 15
+    }
+   ],
+   "abstained": 0,
+   "coverage": 1.0,
+   "baseline_accuracy": 0.5833333333333334,
+   "notes": []
+  },
+  {
    "task": "Legality (elbow extension)",
-   "description": "Legal vs not legal (> 15 deg) on synthetic side-on bowlers with known elbow extension (0-30 deg, both arms, 120/240 fps, 2 px keypoint noise). Front-on clips are included to check the system declines them ('can't judge' = abstained).",
+   "description": "Legal vs not legal (> 15 deg) on synthetic side-on bowlers with known elbow extension (0-30 deg, both arms, 120/240 fps, 2 px keypoint noise), plus front-on clips (decided at low confidence; 'can't judge' = abstained).",
    "data": "synthetic",
    "labels": [
     "legal",
@@ -210,39 +256,39 @@
    ],
    "confusion": [
     [
-     39,
+     40,
      1
     ],
     [
-     4,
+     5,
      36
     ]
    ],
-   "n": 80,
-   "accuracy": 0.9375,
-   "balanced_accuracy": 0.9375,
-   "macro_precision": 0.9399748585795098,
-   "macro_recall": 0.9375,
-   "macro_f1": 0.9374119856047567,
-   "weighted_f1": 0.9374119856047567,
+   "n": 82,
+   "accuracy": 0.926829268292683,
+   "balanced_accuracy": 0.9268292682926829,
+   "macro_precision": 0.9309309309309309,
+   "macro_recall": 0.9268292682926829,
+   "macro_f1": 0.9266547406082289,
+   "weighted_f1": 0.9266547406082288,
    "per_class": [
     {
      "label": "legal",
-     "precision": 0.9069767441860465,
-     "recall": 0.975,
-     "f1": 0.9397590361445783,
-     "support": 40
+     "precision": 0.8888888888888888,
+     "recall": 0.975609756097561,
+     "f1": 0.9302325581395349,
+     "support": 41
     },
     {
      "label": "not_legal",
      "precision": 0.972972972972973,
-     "recall": 0.9,
-     "f1": 0.935064935064935,
-     "support": 40
+     "recall": 0.8780487804878049,
+     "f1": 0.923076923076923,
+     "support": 41
     }
    ],
-   "abstained": 2,
-   "coverage": 0.975609756097561,
+   "abstained": 0,
+   "coverage": 1.0,
    "baseline_accuracy": 0.5,
    "notes": []
   },
@@ -760,11 +806,11 @@
    "data": "synthetic",
    "unit": "deg",
    "n": 30,
-   "mae": 2.6890405758396687,
-   "rmse": 3.4806573659802855,
-   "r2": 0.8143788569698192,
-   "bias": -0.03927229468795967,
-   "max_abs_error": 8.822115494266598,
+   "mae": 2.636105933953674,
+   "rmse": 3.375952368946164,
+   "r2": 0.8253785796256867,
+   "bias": -1.0501656896914995,
+   "max_abs_error": 10.898712308431897,
    "truth": [
     26.91641402908712,
     8.352768363022818,
@@ -798,36 +844,36 @@
     23.075151056043694
    ],
    "measured": [
-    24.900681484302083,
-    5.163167524069536,
-    4.927922298844152,
-    7.310474638151874,
-    31.297748775285555,
-    11.675740750112851,
-    19.60254813592283,
-    36.65928603660194,
-    29.7014553078223,
-    18.328133297895448,
-    24.29077766389912,
-    19.920294669297874,
-    21.78906288314056,
-    23.158144959245988,
-    13.778185490406827,
-    5.015224706974067,
-    19.605860528648208,
-    2.862431641102802,
-    16.21915013416495,
-    25.545543647257603,
-    12.51021093939147,
-    8.420769507720223,
-    2.2148001618115245,
-    18.480032151679723,
-    1.728259288139924,
-    13.301196713206537,
-    22.141779495871077,
-    30.01461051042068,
-    20.514168516616536,
-    17.86255765989131
+    25.504334031204422,
+    10.17024498955874,
+    8.515865326523027,
+    6.09084289975894,
+    24.21260519219021,
+    13.015524508145177,
+    15.24762476679183,
+    30.258067691052418,
+    28.312160210814767,
+    16.564470716958112,
+    24.687826073127894,
+    16.56521960528491,
+    17.812466240559587,
+    21.07498796924895,
+    10.994824204789666,
+    6.127336529651615,
+    17.785424747261573,
+    5.054054193524394,
+    14.222177953307266,
+    21.598294220876653,
+    14.789532779132259,
+    4.260254267620354,
+    3.7288660133953897,
+    18.823795326699297,
+    6.569311472115203,
+    12.766732959658725,
+    22.526059887429398,
+    22.65631821146488,
+    19.713652209866325,
+    18.9645424697774
    ]
   },
   {
@@ -1834,7 +1880,7 @@
   }
  ],
  "notes": [
-  "Synthetic = bowlers from the built-in generator with exactly known answers (no real labels exist for legality, faults or joint angles). Real = the labelled match-footage dataset's held-out test videos.",
+  "Synthetic = bowlers from the built-in generator with exactly known answers (no real labels exist for faults or joint angles). Real = the labelled match-footage dataset's held-out test videos, and for legality the 36 expert-labelled clips of the Illegal Bowling Action dataset.",
   "Legality is 2D video screening, not the ICC 3D test; injury risk is a rule-based estimate, not medical advice."
  ]
 }

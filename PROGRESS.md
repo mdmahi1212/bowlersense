@@ -1,5 +1,44 @@
 # BowlSense — Progress
 
+## Legality restored: net-extension procedure from bowlsense-main ✅ (2026-11-29)
+
+- **Problem:** after the 28 Nov changes every 30 fps or front/behind clip came out
+  "Inconclusive", so the app no longer answered legal or illegal on ordinary phone footage.
+- **Measured on the same 36 expert-labelled clips** (Illegal Bowling Action dataset): 28 Nov
+  version 0 decided; pre-merge 22 Nov version 28/36 (7/15 illegal caught); hybrid angle +
+  learned check 28/36; bowlsense-main 33/36.
+- **Now** (`analysis/net_extension.py`): elbow angle at release minus the most-bent angle since
+  the upper arm last rose through horizontal, straightening only, over 15° = illegal; trust
+  tiers that relax instead of refusing; cubic Savitzky–Golay on the arm; release read one frame
+  later below 60 fps and the straightest frame within 10 ms at 60+ fps.
+  **33/36 (91.7%): 13/15 illegal caught, 1/21 legal flagged.** Synthetic Section 10 tests pass.
+- The learned check is kept for research (`train/eval_legality_labelled.py`) but no longer
+  decides verdicts.
+- The evaluation suite now includes a **real legality confusion matrix**
+  (`data/eval/legality_labelled.json` → Model evaluation page).
+- README rewritten (pipeline, architecture, features, API, accuracy); full project document in
+  `docs/BowlSense_Project_Details.docx`.
+
+## Merge with bowlsense-main, UI redesign, rules engine, real-footage testing ✅ (2026-11-21 → 2026-11-29)
+
+- **upgrade1 merge** (28 Nov): rules engine (Legal / Illegal / Possible violation /
+  Inconclusive / Not detectable, with evidence frames), release event with provenance, view and
+  arm confidence with override, manual elbow verification, video quality score, Models page with
+  measured runs, session vs session and vs standard comparison with coach review, dashboard,
+  reports, cancel, no fake zeros.
+- **UI:** ink-green dark theme from the deck, grouped sidebar, top bar with search, live analysis
+  dock, analysis studio (frame-accurate player, live skeleton, onion skin, angle dials,
+  measuring tool), bundled local fonts.
+- **26 features** (21 Nov): session gauges, release consistency, team view, joint-speed / COM /
+  arm-path layers, run-up rhythm, head stability, drill plan, goals, readiness, spell limits,
+  batch upload, webcam capture, rough speed, auto no-ball, PDF appendix, highlight reel, poster.
+- **Accuracy work:** GPU accurate profile (RTMPose-x + flip test, YOLO11x), release model run at
+  its 30 fps training rate and refined at full rate, bowler check by arm action on panning
+  cameras, side view from the head in profile, slow-motion rate from phone metadata,
+  hyperextension handling, 2D elbow (3D lift measured worse on 275 real releases).
+- **Robustness:** no single module aborts an analysis (alignment, technique, injury report "not
+  measured"), height from body segments without a run-up, track joins at release.
+
 ## Analysis studio, biomechanics, release accuracy, model evaluation ✅ (2026-11-20)
 
 - **Release detection:** the learned model finds the neighbourhood and the frame-precise rules are used when they agree within 0.15 s. On the real held-out test videos this gets **86.9 %** within ±1 frame (learned alone 76.2 %, rules 61.9 %) with an MAE of 1.08 frames. Synthetic: about 1 frame.

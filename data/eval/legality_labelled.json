@@ -1,0 +1,221 @@
+{
+ "dataset": "Illegal Bowling Action Detection (36 labelled clips, 30 fps phone video)",
+ "rows": [
+  {
+   "clip": "1",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 6.8
+  },
+  {
+   "clip": "2",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 1.2
+  },
+  {
+   "clip": "3",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 4.7
+  },
+  {
+   "clip": "4",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 0.0
+  },
+  {
+   "clip": "5",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 0.0
+  },
+  {
+   "clip": "6",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 0.0
+  },
+  {
+   "clip": "7",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 0.8
+  },
+  {
+   "clip": "8",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 6.6
+  },
+  {
+   "clip": "9",
+   "truth": "legal",
+   "verdict": "not_legal",
+   "extension_deg": 46.0
+  },
+  {
+   "clip": "10",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 23.2
+  },
+  {
+   "clip": "11",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 3.6
+  },
+  {
+   "clip": "12",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 0.0
+  },
+  {
+   "clip": "13",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 4.2
+  },
+  {
+   "clip": "14",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 0.0
+  },
+  {
+   "clip": "15",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 5.5
+  },
+  {
+   "clip": "16",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 18.2
+  },
+  {
+   "clip": "17",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 33.9
+  },
+  {
+   "clip": "18",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 32.6
+  },
+  {
+   "clip": "19",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 34.9
+  },
+  {
+   "clip": "20",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 34.9
+  },
+  {
+   "clip": "21",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 32.3
+  },
+  {
+   "clip": "22",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 43.7
+  },
+  {
+   "clip": "23",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 6.5
+  },
+  {
+   "clip": "24",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 5.6
+  },
+  {
+   "clip": "25",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 5.6
+  },
+  {
+   "clip": "26",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 0.9
+  },
+  {
+   "clip": "27",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 1.7
+  },
+  {
+   "clip": "28",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 7.6
+  },
+  {
+   "clip": "29",
+   "truth": "legal",
+   "verdict": "legal",
+   "extension_deg": 3.8
+  },
+  {
+   "clip": "30",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 138.3
+  },
+  {
+   "clip": "31",
+   "truth": "not_legal",
+   "verdict": "legal",
+   "extension_deg": 14.0
+  },
+  {
+   "clip": "32",
+   "truth": "not_legal",
+   "verdict": "legal",
+   "extension_deg": 14.0
+  },
+  {
+   "clip": "33",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 17.0
+  },
+  {
+   "clip": "34",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 19.8
+  },
+  {
+   "clip": "35",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 31.5
+  },
+  {
+   "clip": "36",
+   "truth": "not_legal",
+   "verdict": "not_legal",
+   "extension_deg": 21.7
+  }
+ ]
+}

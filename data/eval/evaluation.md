@@ -1,6 +1,6 @@
 # BowlSense model evaluation
 
-Generated 2026-11-29 01:52.
+Generated 2026-11-29 16:28.
 
 ## Classification
 
@@ -10,7 +10,8 @@ Generated 2026-11-29 01:52.
 | Bowling arm (elbow at learned release) | real | 84 | 94.0% | 72.2% | 0.969 | 0.722 | 0.792 | 0.930 | 89.3% | 100% |
 | Bowling arm (peak wrist speed) | real | 84 | 61.9% | 54.2% | 0.517 | 0.542 | 0.475 | 0.691 | 89.3% | 100% |
 | Camera view | real | 278 | 93.2% | 76.5% | 0.953 | 0.765 | 0.803 | 0.920 | 46.8% | 100% |
-| Legality (elbow extension) | synthetic | 80 | 93.8% | 93.8% | 0.940 | 0.938 | 0.937 | 0.937 | 50.0% | 98% |
+| Legality on real labelled clips | real | 36 | 91.7% | 91.0% | 0.919 | 0.910 | 0.913 | 0.916 | 58.3% | 100% |
+| Legality (elbow extension) | synthetic | 82 | 92.7% | 92.7% | 0.931 | 0.927 | 0.927 | 0.927 | 50.0% | 100% |
 | Faults (all 10 pooled) | synthetic | 156 | 93.6% | 93.7% | 0.935 | 0.937 | 0.935 | 0.936 | 55.1% | 100% |
 | Fault: Front knee collapse | synthetic | 16 | 75.0% | 75.0% | 0.833 | 0.750 | 0.733 | 0.733 | 50.0% | 100% |
 | Fault: Over-long delivery stride | synthetic | 16 | 100.0% | 100.0% | 1.000 | 1.000 | 1.000 | 1.000 | 50.0% | 100% |
@@ -54,12 +55,19 @@ Generated 2026-11-29 01:52.
 | front | 0 | 126 | 1 |
 | behind | 0 | 4 | 126 |
 
+**Legality on real labelled clips**
+
+| true \ predicted | legal | not_legal |
+|---|---|---|
+| legal | 20 | 1 |
+| not_legal | 2 | 13 |
+
 **Legality (elbow extension)**
 
 | true \ predicted | legal | not_legal |
 |---|---|---|
-| legal | 39 | 1 |
-| not_legal | 4 | 36 |
+| legal | 40 | 1 |
+| not_legal | 5 | 36 |
 
 **Faults (all 10 pooled)**
 
@@ -142,7 +150,7 @@ Generated 2026-11-29 01:52.
 
 | Measurement | Data | n | MAE | RMSE | R² | Bias | Max error | Unit |
 |---|---|---|---|---|---|---|---|---|
-| Elbow extension | synthetic | 30 | 2.69 | 3.48 | 0.814 | -0.04 | 8.82 | deg |
+| Elbow extension | synthetic | 30 | 2.64 | 3.38 | 0.825 | -1.05 | 10.90 | deg |
 | Front-knee flexion from FFC to release | synthetic | 30 | 5.02 | 8.48 | 0.396 | +0.12 | 34.16 | deg |
 | Delivery stride length | synthetic | 30 | 0.52 | 0.69 | 0.996 | +0.40 | 1.71 | % of height |
 | Release height | synthetic | 30 | 6.87 | 18.65 | -10.851 | -6.85 | 61.49 | % of height |
@@ -174,5 +182,5 @@ Generated 2026-11-29 01:52.
 
 ## Notes
 
-- Synthetic = bowlers from the built-in generator with exactly known answers (no real labels exist for legality, faults or joint angles). Real = the labelled match-footage dataset's held-out test videos.
+- Synthetic = bowlers from the built-in generator with exactly known answers (no real labels exist for faults or joint angles). Real = the labelled match-footage dataset's held-out test videos, and for legality the 36 expert-labelled clips of the Illegal Bowling Action dataset.
 - Legality is 2D video screening, not the ICC 3D test; injury risk is a rule-based estimate, not medical advice.

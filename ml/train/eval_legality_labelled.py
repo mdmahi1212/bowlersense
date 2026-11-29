@@ -86,13 +86,36 @@ def rule_outcome(out: Path) -> str:
     return "inconclusive" if leg.get("measured", True) else "not measurable"
 
 
+def write_eval_rows(outputs: Path, labels: dict[str, bool], dest: Path) -> None:
+    """Per-clip truth and the app's final verdict, for the evaluation suite."""
+    rows = []
+    for name, illegal in sorted(labels.items(), key=lambda kv: (len(kv[0]), kv[0])):
+        res = outputs / name / "result.json"
+        leg = (json.loads(res.read_text("utf-8"))["deliveries"][0]["legality"]
+               if res.is_file() else None)  # fmt: skip
+        rows.append({
+            "clip": name, "truth": "not_legal" if illegal else "legal",
+            "verdict": None if leg is None or leg["verdict"] == "cannot_judge" else leg["verdict"],
+            "extension_deg": None if leg is None else round(leg["elbow_extension_deg"], 1),
+        })  # fmt: skip
+    dest.write_text(json.dumps({"dataset": "Illegal Bowling Action Detection (36 labelled "
+                                "clips, 30 fps phone video)", "rows": rows}, indent=1),
+                    encoding="utf-8")  # fmt: skip
+    print(f"wrote {dest}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("outputs", type=Path, help="folder of per-clip analysis outputs")
     p.add_argument("labels", type=Path, help="labels CSV (video,class) or .ods")
     p.add_argument("--save", type=Path, help="write the check fitted on all clips here")
+    p.add_argument("--write-eval", type=Path,
+                   help="write per-clip label/verdict rows here (data/eval/legality_labelled.json, "
+                   "read by train.eval_suite for the real legality confusion matrix)")  # fmt: skip
     args = p.parse_args()
     labels = read_labels(args.labels)
+    if args.write_eval is not None:
+        write_eval_rows(args.outputs, labels, args.write_eval)
     names, x, y, rule = [], [], [], []
     for name, illegal in sorted(labels.items(), key=lambda kv: (len(kv[0]), kv[0])):
         out = args.outputs / name

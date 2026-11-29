@@ -234,8 +234,26 @@ def real_rows() -> tuple[list[Row], dict[str, Any]]:
     """Real-footage results from the training reports (if the dataset was used)."""
     rows: list[Row] = []
     data: dict[str, Any] = {}
+    labelled = ROOT / "data" / "eval" / "legality_labelled.json"
+    if labelled.is_file():
+        lab = json.loads(labelled.read_text(encoding="utf-8"))["rows"]
+        ill = [r for r in lab if r["truth"] == "not_legal"]
+        leg = [r for r in lab if r["truth"] == "legal"]
+        caught = sum(r["verdict"] == "not_legal" for r in ill)
+        flagged = sum(r["verdict"] == "not_legal" for r in leg)
+        correct = caught + sum(r["verdict"] == "legal" for r in leg)
+        rows.append(
+            (
+                "Legality, real labelled clips",
+                f"{100 * correct / len(lab):.1f}% (illegal caught {caught}/{len(ill)}, "
+                f"legal flagged {flagged}/{len(leg)})",
+                str(len(lab)),
+                "Illegal Bowling Action dataset, 30 fps phone video",
+            )
+        )
+        data["legality_labelled"] = lab
     files = {p.stem: p for p in REPORTS.glob("*.json")} if REPORTS.is_dir() else {}
-    if not files:
+    if not files and not rows:
         return [("Real footage", "n/a", "0", "no training reports (dataset not used)")], data
     for stem, path in files.items():
         data[stem] = json.loads(path.read_text(encoding="utf-8"))

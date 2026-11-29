@@ -66,7 +66,7 @@ def eval_legality(s: Settings, quick: bool) -> ClassificationReport:
                     truth.append("not_legal" if r.truth.elbow_extension_deg > limit else "legal")
                     v = d.legality.verdict
                     pred.append(None if v == "cannot_judge" else v)
-    for view in ("front",):  # the system should decline these, not guess
+    for view in ("front",):  # decided from the angle, at low confidence
         for ext in (8, 22):
             r, d = _analyse(SynthParams(elbow_extension_deg=ext, view=view, fps=240.0), s)
             truth.append("not_legal" if r.truth.elbow_extension_deg > limit else "legal")
@@ -74,9 +74,28 @@ def eval_legality(s: Settings, quick: bool) -> ClassificationReport:
     return classification_report(
         "Legality (elbow extension)",
         f"Legal vs not legal (> {limit:.0f} deg) on synthetic side-on bowlers with known elbow "
-        "extension (0-30 deg, both arms, 120/240 fps, 2 px keypoint noise). Front-on clips are "
-        "included to check the system declines them ('can't judge' = abstained).",
+        "extension (0-30 deg, both arms, 120/240 fps, 2 px keypoint noise), plus front-on clips "
+        "(decided at low confidence; 'can't judge' = abstained).",
         "synthetic", truth, pred, ["legal", "not_legal"],
+    )  # fmt: skip
+
+
+LABELLED_LEGALITY = Path(__file__).resolve().parents[2] / "data" / "eval" / "legality_labelled.json"
+
+
+def eval_legality_real(path: Path = LABELLED_LEGALITY) -> ClassificationReport | None:
+    """Legal vs illegal on real labelled clips: the app's final verdicts saved by
+    ``python -m train.eval_legality_labelled <outputs> <labels> --write-eval <path>``."""
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = data["rows"]
+    return classification_report(
+        "Legality on real labelled clips",
+        f"Legal vs illegal on {len(rows)} real clips with expert labels ({data['dataset']}), "
+        "net-extension procedure. The 30 fps late-release frame was chosen on these clips, "
+        "so treat it as optimistic for new bowlers.",
+        "real", [r["truth"] for r in rows], [r["verdict"] for r in rows], ["legal", "not_legal"],
     )  # fmt: skip
 
 
@@ -418,6 +437,9 @@ def run(quick: bool = False, out: Path = OUT) -> EvaluationReport:
     s = load_settings()
     log.info("legality...")
     classification = [eval_legality(s, quick)]
+    real_legality = eval_legality_real()
+    if real_legality is not None:
+        classification.insert(0, real_legality)
     log.info("faults...")
     classification += eval_faults(s, quick)
     log.info("real footage...")
@@ -431,8 +453,9 @@ def run(quick: bool = False, out: Path = OUT) -> EvaluationReport:
         notes=[
             *notes,
             "Synthetic = bowlers from the built-in generator with exactly known answers (no "
-            "real labels exist for legality, faults or joint angles). Real = the labelled "
-            "match-footage dataset's held-out test videos.",
+            "real labels exist for faults or joint angles). Real = the labelled match-footage "
+            "dataset's held-out test videos, and for legality the 36 expert-labelled clips of "
+            "the Illegal Bowling Action dataset.",
             "Legality is 2D video screening, not the ICC 3D test; injury risk is a rule-based "
             "estimate, not medical advice.",
         ],

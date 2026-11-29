@@ -62,8 +62,8 @@ export default function EvaluationPage() {
       />
       <p className="text-sm text-muted">
         {data === "real"
-          ? "Measured on the labelled match-footage dataset's held-out test videos (never used for training)."
-          : "Measured on generated bowlers with exactly known answers: there are no real labels for legality, faults or joint angles."}
+          ? "Measured on labelled real footage: the match-footage dataset's held-out test videos (never used for training) and, for legality, the 36 expert-labelled clips of the Illegal Bowling Action dataset."
+          : "Measured on generated bowlers with exactly known answers: there are no real labels for faults or joint angles."}
       </p>
 
       {cls.length > 0 && (
