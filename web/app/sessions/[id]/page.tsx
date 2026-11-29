@@ -205,6 +205,10 @@ function Results({
   const maxExt = measuredExt.length ? Math.max(...measuredExt) : null;
   const limit = ds[0]?.legality.threshold_deg ?? 15;
   const reason = ds.find((d) => !d.legality.screened)?.legality.not_screened_reason;
+  const learned = ds.filter((d) => d.legality.method === "learned").length;
+  const angleMeasured = ds.filter(
+    (d) => d.legality.method !== "learned" && d.legality.measured,
+  ).length;
   const band = injury == null ? null : bandStyle[bandOf(injury)];
   const faultCounts = new Map<string, number>();
   ds.forEach((d) =>
@@ -234,10 +238,26 @@ function Results({
             />
           </div>
           <p className="mt-5 max-w-xl font-display text-xl leading-snug">
-            The elbow straightened at most{" "}
-            <span className="tabular text-accent">{fmt(maxExt, 1, "°")}</span> between
-            arm-horizontal and release, against a {limit.toFixed(0)}° limit
-            {ds.length > 1 && ` (each delivery judged on its own: ${flagged} above the limit)`}.
+            {angleMeasured === 0 && learned > 0 ? (
+              <>
+                This footage can&apos;t show the elbow straighten, so a learned check judged the
+                arm&apos;s shape before release against the {limit.toFixed(0)}° rule
+                {ds.length > 1 && ` (each delivery judged on its own: ${flagged} illegal)`}.
+              </>
+            ) : measuredExt.length === 0 ? (
+              <>
+                The elbow couldn&apos;t be measured between arm-horizontal and release, so there is
+                no angle to judge against the {limit.toFixed(0)}° limit.
+              </>
+            ) : (
+              <>
+                The elbow straightened at most{" "}
+                <span className="tabular text-accent">{fmt(maxExt, 1, "°")}</span> between
+                arm-horizontal and release, against a {limit.toFixed(0)}° limit
+                {ds.length > 1 && ` (each delivery judged on its own: ${flagged} illegal)`}.
+                {learned > 0 && ` ${learned} decided by the learned check, not the angle.`}
+              </>
+            )}
           </p>
           <p className="mt-2 max-w-xl text-sm text-muted">
             The ICC rule measures how much the elbow <i>straightens</i> from arm-horizontal to ball
@@ -248,8 +268,10 @@ function Results({
           {!allVerified && reason && (
             <p className="mt-4 max-w-xl border-l-2 border-warn pl-4 text-sm leading-relaxed text-muted">
               <span className="font-medium text-warn">Why it isn&apos;t certain. </span>
-              {reason.replace(/^Unverified:\s*/, "")} The verdict is read straight from the angle,
-              so treat it as a guide and re-film side-on at 120+ fps to confirm.
+              {reason.replace(/^Unverified:\s*/, "")}{" "}
+              {learned > 0
+                ? "The learned check decides from the arm's shape before release, so treat it as a guide and re-film side-on at 120+ fps to measure the angle."
+                : "The verdict is read straight from the angle, so treat it as a guide and re-film side-on at 120+ fps to confirm."}
             </p>
           )}
           <p className="mt-4 text-xs text-muted">
@@ -443,9 +465,13 @@ function Results({
                     verified={d.legality.screened}
                     measured={d.legality.measured}
                   />
-                  <span className="tabular ml-2 text-sm">
-                    {fmt(extensionOf(d.legality), 1, "°")}
-                  </span>
+                  {d.legality.method === "learned" ? (
+                    <span className="ml-2 text-xs text-muted">learned check</span>
+                  ) : (
+                    <span className="tabular ml-2 text-sm">
+                      {fmt(extensionOf(d.legality), 1, "°")}
+                    </span>
+                  )}
                 </span>
                 <span className="hidden text-sm sm:block">
                   Technique{" "}
@@ -508,8 +534,10 @@ function Results({
                     />
                   </div>
                   <p className="tabular text-xs text-muted">
-                    Technique {d.technique_score == null ? "—" : d.technique_score.toFixed(0)} ·
-                    elbow {fmt(extensionOf(d.legality), 1, "°")}
+                    Technique {d.technique_score == null ? "—" : d.technique_score.toFixed(0)} ·{" "}
+                    {d.legality.method === "learned"
+                      ? "learned check"
+                      : `elbow ${fmt(extensionOf(d.legality), 1, "°")}`}
                   </p>
                 </>
               );

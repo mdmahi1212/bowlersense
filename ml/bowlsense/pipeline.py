@@ -442,17 +442,9 @@ def analyze_delivery(
     phases = detect_phases(seq, height, settings.phases, raw=unsmoothed, release=learned_release)
     type_file = models / settings.delivery.type_model_file
     delivery_type = classify_delivery_type(seq, phases.release, type_file)
-    # the release is exact when given (seen leaving the hand, or set by the user); otherwise
-    # it is estimated to +- release_estimate_window_s, which legality takes into account
-    release_window = (
-        0
-        if release is not None
-        else max(1, round(settings.phases.release_estimate_window_s * seq.fps))
-    )
     legality = assess_legality(
-        seq, phases, settings.legality, raw=unsmoothed, popping_crease=popping_crease,
-        release_window=release_window,
-    )  # fmt: skip
+        seq, phases, settings.legality, raw=unsmoothed, popping_crease=popping_crease
+    )
     try:
         alignment = assess_alignment(seq, phases, settings.alignment, raw=unsmoothed)
     except PoseQualityError as err:  # shoulders/hips hidden: report it, don't abort

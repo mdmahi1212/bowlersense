@@ -319,9 +319,9 @@ export interface PhaseEvents {
 /**
  * Elbow-extension screening result.
  *
- * ``verdict``: ``legal`` (within the limit), ``not_legal`` (above it) or ``cannot_judge``
- * (inconclusive when ``measured``, not measurable when not). ``verdict_text`` says it in
- * words.
+ * ``verdict``: ``legal`` (within the limit), ``not_legal`` (illegal: above it) or
+ * ``cannot_judge`` (can't measure). ``confidence`` and ``not_screened_reason`` say how far
+ * the measurement can be trusted. ``verdict_text`` says it in words.
  *
  * ``screened`` is False when the clip can't support a trustworthy measurement (low fps,
  * camera view, phase events out of order, implausible value); the verdict is then
@@ -346,6 +346,8 @@ export interface LegalityResult {
   most_bent_deg: number | null;
   most_bent_frame: number | null;
   extension_range_deg: [number, number] | null;
+  method: "angle" | "learned";
+  learned_p_illegal: number | null;
 }
 /**
  * Module C: technique faults for one delivery.

@@ -241,9 +241,9 @@ class InjuryFeatures(_Model):
 class LegalityResult(_Model):
     """Elbow-extension screening result.
 
-    ``verdict``: ``legal`` (within the limit), ``not_legal`` (above it) or ``cannot_judge``
-    (inconclusive when ``measured``, not measurable when not). ``verdict_text`` says it in
-    words.
+    ``verdict``: ``legal`` (within the limit), ``not_legal`` (illegal: above it) or
+    ``cannot_judge`` (can't measure). ``confidence`` and ``not_screened_reason`` say how far
+    the measurement can be trusted. ``verdict_text`` says it in words.
 
     ``screened`` is False when the clip can't support a trustworthy measurement (low fps,
     camera view, phase events out of order, implausible value); the verdict is then
@@ -267,6 +267,9 @@ class LegalityResult(_Model):
     # straightening with the release placed at the early and late ends of its uncertainty
     # (``None`` when the release frame is exact); a range across the limit is inconclusive
     extension_range_deg: tuple[float, float] | None = None
+    # which method decided: the ICC angle rule, or the learned check (weak footage)
+    method: Literal["angle", "learned"] = "angle"
+    learned_p_illegal: float | None = None
 
     def straddles_limit(self) -> bool:
         """True when the release uncertainty alone decides the verdict."""
@@ -275,20 +278,18 @@ class LegalityResult(_Model):
 
     @model_validator(mode="after")
     def _verdict_from_angle(self) -> LegalityResult:
-        """Bring results saved by older versions in line with the current rule: a measurement
-        the clip can't verify is inconclusive, never within or above the limit."""
-        if not self.screened and self.measured and self.verdict != "cannot_judge":
-            side = "over" if self.elbow_extension_deg > self.threshold_deg else "within"
-            why = (self.not_screened_reason or "the clip can't be measured reliably").replace(
-                "Unverified: ", ""
-            )
-            self.flagged = False
-            self.verdict = "cannot_judge"
+        """Bring results saved by older versions in line with the current rule: a measured
+        delivery is legal or illegal from its angle (low confidence when the clip can't fully
+        support it); only an unmeasured one is "can't measure"."""
+        if self.verdict == "cannot_judge" and self.measured:
+            flagged = self.elbow_extension_deg > self.threshold_deg
+            word, rel = ("Illegal", "more than") if flagged else ("Legal", "within")
+            self.flagged = flagged
+            self.verdict = "not_legal" if flagged else "legal"
             self.verdict_text = (
-                f"Inconclusive: {self.elbow_extension_deg:.1f} deg of straightening was "
-                f"measured ({side} the {self.threshold_deg:.0f} deg limit), but "
-                f"{why.rstrip('.')}, so this video can't confirm it either way. Re-film "
-                "side-on at 120+ fps to check."
+                f"{word}: the elbow straightened {self.elbow_extension_deg:.1f} deg, {rel} the "
+                f"{self.threshold_deg:.0f} deg limit."
+                + ("" if self.screened else " Low confidence: the clip can't fully support it.")
             )
         return self
 

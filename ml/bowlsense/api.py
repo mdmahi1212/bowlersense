@@ -1141,11 +1141,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             def num(v: float | None, unit: str, nd: int = 0) -> str:
                 return "-" if v is None else f"{v:.{nd}f}{unit}"
 
-            verdict = (("LEGAL", (46, 112, 72)) if d.legality.verdict == "legal"
-                       else ("NOT LEGAL", (179, 38, 30)))  # fmt: skip
+            verdict = {
+                "legal": ("LEGAL", (46, 112, 72)),
+                "not_legal": ("NOT LEGAL", (179, 38, 30)),
+                "cannot_judge": ("CAN'T MEASURE", (109, 102, 88)),
+            }[d.legality.verdict]
+            straightening = (
+                num(d.legality.elbow_extension_deg, " deg", 1)
+                if d.legality.measured
+                else "not measured"
+            )
+            if d.legality.measured and not d.legality.screened:
+                straightening += " (unverified)"
             facts = [
-                ("Elbow straightening", num(d.legality.elbow_extension_deg, " deg", 1)
-                 + ("" if d.legality.screened else " (unverified)")),
+                ("Elbow straightening", straightening),
                 ("Arm speed", num(bm["arm_angular_velocity"].value if "arm_angular_velocity" in bm
                                   else None, " deg/s")),
                 ("Release height", num(d.release_height_pct, "% of height")),

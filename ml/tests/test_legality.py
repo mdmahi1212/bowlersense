@@ -112,8 +112,10 @@ def test_low_keypoint_confidence_is_not_high() -> None:
 
 def test_front_view_is_low_confidence_with_note() -> None:
     res, _ = _assess(SynthParams(view="front", fps=240))
-    assert res.confidence == "low"
-    assert res.note.startswith(ICC_NOTE) and "side-on" in res.note
+    assert res.confidence == "low" and res.note.startswith(ICC_NOTE)
+    # front-on the upper arm points at the camera at arm-horizontal, so it can't be seen to
+    # be horizontal: not measurable, or (if it can) measured with the side-on warning
+    assert not res.measured or "side-on" in res.note
 
 
 # --- formula unit tests ---------------------------------------------------------------------
@@ -230,8 +232,9 @@ def test_assess_legality_includes_no_ball() -> None:
 
 
 def test_untrustworthy_clips_are_unverified() -> None:
-    """A clean 22 deg throw is flagged; the same clip is marked unverified when the measurement
-    can't be trusted (low fps, front view, broken phases, long window, implausible value)."""
+    """A clean 22 deg throw is illegal; on a clip that can't fully support the measurement
+    (low fps, front view, broken phases) it is still illegal, with low confidence and the
+    reason; an impossible window or value can't be measured."""
     s = load_settings()
     r = generate(SynthParams(elbow_extension_deg=22.0, fps=120.0))
     seq = clean_sequence(r.sequence, s.pose)
@@ -243,9 +246,10 @@ def test_untrustworthy_clips_are_unverified() -> None:
         assert not res.screened and res.confidence == "low"
         assert res.not_screened_reason is not None and needle in res.not_screened_reason
         assert res.note.startswith(ICC_NOTE) and "Unverified" in res.note
-        # a 22 deg throw on an untrustworthy clip is never called "not legal": can't confirm
-        assert res.verdict == "cannot_judge" and not res.flagged and res.measured
-        assert res.verdict_text.startswith("Inconclusive:") and needle in res.verdict_text
+        # hybrid rule: the angle decides, the confidence says how far to trust it
+        assert res.verdict == "not_legal" and res.flagged and res.measured
+        assert res.verdict_text.startswith("Illegal:") and "Low confidence:" in res.verdict_text
+        assert needle in res.verdict_text
 
     leg = s.legality
     check(seq, r.phases, leg.model_copy(update={"screen_min_fps": 200.0}), "fps")
@@ -253,64 +257,78 @@ def test_untrustworthy_clips_are_unverified() -> None:
     # foot contacts after release: the window itself is fine, the phases aren't -> unverified
     stride_after = r.phases.model_copy(update={"bfc": r.phases.release + 1, "confidence": 0.2})
     check(seq, stride_after, leg, "after the delivery stride")
-    # the ICC window starts at arm-horizontal: impossibly long before release -> not measured,
-    # with no stand-in window
+    # an implausibly large straightening is still decided from the angle (bowlsense-main),
+    # but flagged as unverified with low confidence
+    big = assess_legality(seq, r.phases, leg.model_copy(update={"screen_max_plausible_deg": 10.0}))
+    assert big.measured and big.verdict == "not_legal" and big.confidence == "low"
+    assert "beyond what an elbow can straighten" in (big.not_screened_reason or "")
+
+
+def test_net_extension_finds_its_own_arm_horizontal() -> None:
+    """The window starts at the last upward crossing of horizontal before release, found
+    from the arm itself, so a wrong arm-horizontal phase event can't change the result."""
+    s = load_settings()
+    r = generate(SynthParams(elbow_extension_deg=22.0, fps=120.0))
+    seq = clean_sequence(r.sequence, s.pose)
+    good = assess_legality(seq, r.phases, s.legality)
     early = r.phases.model_copy(
         update={"arm_horizontal": max(0, r.phases.release - round(0.5 * seq.fps))}
     )
-    res = assess_legality(seq, early, leg)
-    assert not res.measured and res.verdict == "cannot_judge" and not res.flagged
-    assert "arm-horizontal" in (res.not_screened_reason or "")
-    assert res.verdict_text.startswith("Not measurable:")
-    impossible = assess_legality(
-        seq, r.phases, leg.model_copy(update={"screen_max_plausible_deg": 10.0})
-    )
-    assert impossible.verdict == "cannot_judge" and not impossible.measured  # tracking error
+    assert assess_legality(seq, early, s.legality).elbow_extension_deg == good.elbow_extension_deg
 
 
-def test_unverified_clips_are_never_called_illegal() -> None:
+def test_late_release_frame_at_low_fps() -> None:
+    """Below 60 fps the release is read one frame after the detected one; at 60+ fps the
+    straightest frame within 10 ms after it."""
+    from bowlsense.analysis.net_extension import measure_net_extension
+
+    s = load_settings()
+    r = generate(SynthParams(elbow_extension_deg=22.0, fps=120.0))
+    seq = clean_sequence(r.sequence, s.pose)
+    rel = r.phases.release
+    slow = seq.model_copy(update={"fps": 30.0})
+    assert measure_net_extension(slow, rel, s.legality).release_frame == rel + 1
+    hi = measure_net_extension(seq, rel, s.legality)
+    assert rel <= hi.release_frame <= rel + round(0.01 * seq.fps)
+
+
+def test_measured_clips_are_legal_or_illegal_with_a_confidence() -> None:
     s = load_settings()
     for ext, verdict in ((8.0, "legal"), (22.0, "not_legal")):
         r = generate(SynthParams(elbow_extension_deg=ext, fps=120.0))
         res = assess_legality(clean_sequence(r.sequence, s.pose), r.phases, s.legality)
         assert res.verdict == verdict
-        word = "Within limit:" if verdict == "legal" else "Above limit:"
+        word = "Legal:" if verdict == "legal" else "Illegal:"
         assert res.verdict_text.startswith(word) and "15 deg limit" in res.verdict_text
-    r = generate(SynthParams(elbow_extension_deg=22.0, fps=120.0))
-    seq = clean_sequence(r.sequence, s.pose).model_copy(update={"view": "front"})
-    res = assess_legality(seq, r.phases, s.legality)
-    # front-on: over the limit can't be confirmed (likely the camera angle), never "not legal"
-    assert res.verdict == "cannot_judge" and not res.flagged and not res.screened
-    assert res.verdict_text.startswith("Inconclusive:") and "side-on" in res.verdict_text
     legal = generate(SynthParams(elbow_extension_deg=8.0, fps=120.0))
     seq = clean_sequence(legal.sequence, s.pose).model_copy(update={"view": "front"})
     res = assess_legality(seq, legal.phases, s.legality)
-    # within the limit on an unverifiable clip is inconclusive too: front-on and 30 fps
-    # cameras read illegal actions as ~0 deg (seen on 36 labelled real clips)
-    assert res.verdict == "cannot_judge" and res.measured and not res.flagged
-    assert res.verdict_text.startswith("Inconclusive:") and "within the 15 deg" in res.verdict_text
+    if res.measured:  # front-on: legal or illegal from the angle, always low confidence
+        assert res.verdict in ("legal", "not_legal") and res.confidence == "low"
+        assert "Low confidence:" in res.verdict_text
+    else:
+        assert res.verdict == "cannot_judge"
 
 
-def test_saved_unverified_not_legal_is_upgraded_to_cant_confirm() -> None:
+def test_saved_results_are_brought_to_three_outcomes() -> None:
     from bowlsense.schemas import LegalityResult
 
     old = LegalityResult(
-        elbow_extension_deg=18.2, threshold_deg=15.0, flagged=True, screened=False,
-        verdict="not_legal", verdict_text="Not legal: ...", confidence="low",
+        elbow_extension_deg=18.2, threshold_deg=15.0, flagged=False, screened=False,
+        verdict="cannot_judge", verdict_text="Inconclusive: ...", confidence="low",
     )  # fmt: skip
-    assert old.verdict == "cannot_judge" and not old.flagged
-    old_within = LegalityResult(
-        elbow_extension_deg=3.0, threshold_deg=15.0, flagged=False, screened=False,
-        verdict="legal", verdict_text="Legal: ...", confidence="low",
+    assert old.verdict == "not_legal" and old.flagged and "Low confidence" in old.verdict_text
+    unmeasured = LegalityResult(
+        elbow_extension_deg=0.0, threshold_deg=15.0, flagged=False, screened=False,
+        measured=False, verdict="cannot_judge", verdict_text="Not measurable: ...",
+        confidence="low",
     )  # fmt: skip
-    assert old_within.verdict == "cannot_judge" and old_within.verdict_text.startswith(
-        "Inconclusive:"
-    )
+    assert unmeasured.verdict == "cannot_judge"
     ok = LegalityResult(
         elbow_extension_deg=18.2, threshold_deg=15.0, flagged=True, screened=True,
-        verdict="not_legal", verdict_text="Not legal: ...", confidence="high",
+        verdict="not_legal", verdict_text="Illegal: ...", confidence="high",
     )  # fmt: skip
-    assert ok.verdict == "not_legal" and ok.flagged  # verified measurements are kept
+    assert ok.verdict == "not_legal" and ok.flagged
 
 
 def _bent_arm_seq(cross_signs: list[float], bends: list[float]) -> PoseSequence:
@@ -351,15 +369,55 @@ def test_never_clearly_bent_arm_is_left_alone() -> None:
     assert np.allclose(without_hyperextension(seq, angles, 20.0), angles)
 
 
-def test_release_uncertainty_crossing_the_limit_is_inconclusive() -> None:
+def test_hybrid_uses_the_angle_on_good_footage_and_the_check_on_weak() -> None:
+    from bowlsense.analysis.legality_check import LegalityCheck, hybrid_legality
+
     s = load_settings()
-    r = generate(SynthParams(elbow_extension_deg=16.0, fps=240.0))
-    seq = clean_sequence(r.sequence, s.pose)
-    exact = assess_legality(seq, r.phases, s.legality)
-    assert exact.extension_range_deg is None
-    wide = assess_legality(seq, r.phases, s.legality, release_window=12)
-    lo, hi = wide.extension_range_deg or (0.0, 0.0)
-    assert lo < hi and lo <= wide.elbow_extension_deg <= hi
-    if lo <= 15.0 < hi:
-        assert wide.verdict == "cannot_judge" and wide.measured and not wide.flagged
-        assert wide.verdict_text.startswith("Inconclusive:")
+    r = generate(SynthParams(elbow_extension_deg=8.0, fps=120.0))
+    raw = clean_sequence(r.sequence, s.pose, smooth=False)
+    good = assess_legality(clean_sequence(r.sequence, s.pose), r.phases, s.legality, raw=raw)
+    always_illegal = LegalityCheck(
+        {"mean": [0.0] * 5, "scale": [1.0] * 5, "coef": [0.0] * 5, "intercept": 5.0,
+         "loo_accuracy": 0.72, "n": 36}
+    )  # fmt: skip
+    flex = s.legality.flexion_side_min_deg
+    # good footage: the angle rule stands, whatever the check says
+    kept = hybrid_legality(good, raw, r.phases.release, always_illegal, flex)
+    assert kept.method == "angle" and kept.verdict == good.verdict
+    # weak footage (30 fps, the check's training rate) reading within the limit: the check
+    # decides, at low confidence
+    weak_r = generate(SynthParams(elbow_extension_deg=8.0, fps=30.0))
+    weak_raw = clean_sequence(weak_r.sequence, s.pose, smooth=False)
+    weak = assess_legality(
+        clean_sequence(weak_r.sequence, s.pose), weak_r.phases, s.legality, raw=weak_raw
+    )
+    out = hybrid_legality(weak, weak_raw, weak_r.phases.release, always_illegal, flex)
+    assert out.method == "learned" and out.verdict == "not_legal" and out.flagged
+    assert out.confidence == "low" and out.verdict_text.startswith("Illegal (learned check).")
+    # an illegal angle reading is kept even on weak footage
+    over = weak.model_copy(
+        update={
+            "measured": True,
+            "elbow_extension_deg": 30.0,
+            "flagged": True,
+            "verdict": "not_legal",
+        }
+    )
+    kept_over = hybrid_legality(over, weak_raw, weak_r.phases.release, always_illegal, flex)
+    assert kept_over.method == "angle"
+    # no trained check: nothing changes
+    assert hybrid_legality(weak, weak_raw, weak_r.phases.release, None, flex) == weak
+
+
+def test_hybrid_check_is_not_used_on_footage_unlike_its_training() -> None:
+    from bowlsense.analysis.legality_check import LegalityCheck, hybrid_legality
+
+    s = load_settings()
+    r = generate(SynthParams(elbow_extension_deg=8.0, fps=240.0))
+    raw = clean_sequence(r.sequence, s.pose, smooth=False)
+    weak = assess_legality(clean_sequence(r.sequence, s.pose), r.phases, s.legality, raw=raw)
+    weak = weak.model_copy(update={"screened": False})
+    check = LegalityCheck({"mean": [0.0] * 5, "scale": [1.0] * 5, "coef": [0.0] * 5,
+                           "intercept": 5.0, "max_fps": 45.0})  # fmt: skip
+    out = hybrid_legality(weak, raw, r.phases.release, check, s.legality.flexion_side_min_deg)
+    assert out.method == "angle"  # 240 fps is not the 30 fps footage it learned from

@@ -60,14 +60,14 @@ def test_cut_off_delivery_is_warned() -> None:
     assert not cut_off_warnings([ok], 120.0)
 
 
-def test_impossible_elbow_reading_cannot_be_judged() -> None:
+def test_impossible_elbow_reading_is_low_confidence() -> None:
     s = load_settings()
     r = generate(SynthParams(elbow_extension_deg=22.0, fps=120.0))
     seq = clean_sequence(r.sequence, s.pose)
     leg = s.legality.model_copy(update={"screen_max_plausible_deg": 10.0})
     res = assess_legality(seq, r.phases, leg)
-    assert res.verdict == "cannot_judge" and not res.flagged and not res.measured
-    assert "more than an elbow can straighten" in res.verdict_text
+    assert res.measured and res.verdict == "not_legal" and res.confidence == "low"
+    assert "beyond what an elbow can straighten" in res.verdict_text
 
 
 def test_hidden_shoulders_in_runup_do_not_abort_the_analysis() -> None:

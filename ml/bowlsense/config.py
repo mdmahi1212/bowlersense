@@ -169,6 +169,7 @@ class PhaseSettings(_Section):
     contact_side_factor: float = Field(default=3.0, gt=0)
     ball_release: bool = True  # refine the release by the ball leaving the hand
     release_estimate_window_s: float = Field(default=0.01, gt=0)  # +- for estimated releases
+    arm_horizontal_search_s: float = Field(default=0.4, gt=0)
     ball_refine_window_s: float = Field(default=0.12, gt=0, le=1)
     ball_hand_radius_h: float = Field(default=0.1, gt=0, le=0.5)
     ball_leave_frames: int = Field(default=2, ge=1)
@@ -205,7 +206,30 @@ class LegalitySettings(_Section):
     min_segment_ratio: float = Field(default=0.75, gt=0, le=1)
     use_3d_elbow: bool = False
     flexion_side_min_deg: float = Field(default=20.0, gt=0, lt=90)
+    arm_horizontal_tolerance_deg: float = Field(default=15.0, gt=0, lt=90)
     min_release_elbow_deg: float = Field(default=140.0, ge=0, le=180)
+    # net-extension procedure (from bowlsense-main)
+    horizontal_lookback_s: float = Field(default=0.7, gt=0)
+    upper_arm_horizontal_deg: float = Field(default=80.0, gt=0, lt=180)
+    fallback_window_s: float = Field(default=0.2, gt=0)
+    min_elbow_frames: int = Field(default=3, ge=2)
+    vis_threshold: float = Field(default=0.5, ge=0, le=1)
+    low_vis_threshold: float = Field(default=0.3, ge=0, le=1)
+    seg_min_frac: float = Field(default=0.55, gt=0)
+    seg_min_frac_front: float = Field(default=0.75, gt=0)
+    seg_max_frac: float = Field(default=1.6, gt=1)
+    low_seg_min_frac: float = Field(default=0.35, gt=0)
+    margin_side_deg: float = Field(default=5.0, ge=0)
+    margin_other_deg: float = Field(default=8.0, ge=0)
+    margin_low_vis_conf: float = Field(default=0.7, ge=0, le=1)
+    margin_low_vis_deg: float = Field(default=3.0, ge=0)
+    margin_low_fps: float = Field(default=100.0, gt=0)
+    margin_low_fps_deg: float = Field(default=3.0, ge=0)
+    late_release_below_fps: float = Field(default=60.0, gt=0)
+    late_release_frames: int = Field(default=1, ge=0)
+    release_search_s: float = Field(default=0.01, ge=0)
+    smooth_window_s: float = Field(default=0.1, gt=0)
+    smooth_polyorder: int = Field(default=3, ge=1, le=5)
 
 
 class AlignmentSettings(_Section):

@@ -505,18 +505,23 @@ function Workspace({
                   verified={d.legality.screened}
                   measured={d.legality.measured}
                 />
+                {d.legality.method === "learned" && (
+                  <p className="inline-flex w-fit items-center gap-2 rounded-full border border-warn/40 bg-warn/10 px-3 py-1 text-xs text-warn">
+                    Learned check · low confidence
+                    {d.legality.learned_p_illegal != null &&
+                      ` · ${Math.round(d.legality.learned_p_illegal * 100)}% likely illegal`}
+                  </p>
+                )}
                 <p className="text-[15px] leading-relaxed">
-                  {d.legality.verdict_text.split(" Unverified:")[0]}
+                  {d.legality.verdict_text.split(" Low confidence:")[0]}
                 </p>
                 {!d.legality.screened && d.legality.not_screened_reason && (
                   <p className="border-l-2 border-warn/60 pl-3 text-sm text-muted">
-                    <span className="text-warn">Why it&apos;s not certain: </span>
-                    {d.legality.not_screened_reason.replace(
-                      /^(Unverified|Not measured):\s*/,
-                      "",
-                    )}{" "}
-                    An unreliable measurement can say &ldquo;within limit (unverified)&rdquo; but
-                    never &ldquo;above limit&rdquo;. Re-film side-on at 120+ fps to confirm.
+                    <span className="text-warn">
+                      {d.legality.measured ? "Low confidence: " : "Why it can't be measured: "}
+                    </span>
+                    {d.legality.not_screened_reason.replace(/^(Unverified|Not measured):\s*/, "")}{" "}
+                    Re-film side-on at 120+ fps to confirm.
                   </p>
                 )}
                 {d.legality.release_elbow_deg != null && d.legality.most_bent_deg != null && (

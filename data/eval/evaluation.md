@@ -1,6 +1,6 @@
 # BowlSense model evaluation
 
-Generated 2026-11-20 14:36.
+Generated 2026-11-29 01:52.
 
 ## Classification
 
@@ -142,19 +142,19 @@ Generated 2026-11-20 14:36.
 
 | Measurement | Data | n | MAE | RMSE | R² | Bias | Max error | Unit |
 |---|---|---|---|---|---|---|---|---|
-| Elbow extension | synthetic | 30 | 2.83 | 4.02 | 0.753 | -0.74 | 13.39 | deg |
-| Front-knee flexion from FFC to release | synthetic | 30 | 6.60 | 19.54 | -2.206 | +1.89 | 104.64 | deg |
-| Delivery stride length | synthetic | 30 | 0.95 | 3.00 | 0.918 | -0.23 | 16.10 | % of height |
-| Release height | synthetic | 30 | 3.87 | 14.64 | -6.299 | -3.85 | 79.72 | % of height |
-| Run-up speed loss | synthetic | 30 | 3.98 | 12.00 | -1.009 | +3.93 | 64.71 | % |
-| Follow-through | synthetic | 30 | 9.26 | 13.21 | 0.539 | -5.48 | 56.82 | % of stride |
-| Front-arm height at FFC | synthetic | 30 | 1.44 | 3.32 | 0.963 | -0.73 | 16.80 | % of height |
+| Elbow extension | synthetic | 30 | 2.69 | 3.48 | 0.814 | -0.04 | 8.82 | deg |
+| Front-knee flexion from FFC to release | synthetic | 30 | 5.02 | 8.48 | 0.396 | +0.12 | 34.16 | deg |
+| Delivery stride length | synthetic | 30 | 0.52 | 0.69 | 0.996 | +0.40 | 1.71 | % of height |
+| Release height | synthetic | 30 | 6.87 | 18.65 | -10.851 | -6.85 | 61.49 | % of height |
+| Run-up speed loss | synthetic | 30 | 1.89 | 2.13 | 0.936 | +1.84 | 5.09 | % |
+| Follow-through | synthetic | 30 | 13.54 | 22.45 | -0.332 | -13.54 | 74.80 | % of stride |
+| Front-arm height at FFC | synthetic | 30 | 2.45 | 5.89 | 0.883 | -1.76 | 22.58 | % of height |
 | Shoulder counter-rotation | synthetic | 30 | 1.69 | 2.01 | 0.969 | -1.11 | 4.11 | deg |
-| Hip-shoulder separation at FFC | synthetic | 30 | 10.26 | 11.46 | -0.806 | -9.21 | 20.54 | deg |
+| Hip-shoulder separation at FFC | synthetic | 30 | 10.61 | 11.85 | -0.931 | -9.56 | 20.54 | deg |
 | Shoulder alignment at BFC | synthetic | 30 | 1.72 | 1.94 | -109.536 | -1.58 | 3.83 | deg |
 | Hip alignment at BFC | synthetic | 30 | 2.89 | 3.33 | -5801.242 | -2.76 | 5.87 | deg |
-| Trunk side-bend at release | synthetic | 30 | 3.09 | 3.61 | 0.861 | -3.09 | 7.44 | deg |
-| Head offset from front foot | synthetic | 30 | 2.42 | 2.81 | 0.782 | -2.42 | 5.60 | % of height |
+| Trunk side-bend at release | synthetic | 30 | 4.19 | 5.62 | 0.664 | -1.41 | 15.45 | deg |
+| Head offset from front foot | synthetic | 30 | 3.35 | 4.55 | 0.426 | -1.03 | 12.51 | % of height |
 
 ## Other scores
 

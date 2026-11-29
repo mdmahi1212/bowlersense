@@ -30,21 +30,14 @@ def test_throwing_outcomes() -> None:
     assert len(clear.frames) == 2 and clear.timestamps_s  # most-bent and release frames
 
 
-def test_throwing_within_margin_is_only_possible() -> None:
-    d = _delivery(22.0)
-    tight = R.model_copy(update={"throwing_margin_deg": 20.0})
-    assert throwing(d, 120.0, tight).result == "POSSIBLE_VIOLATION"
-
-
-def test_unreliable_camera_is_never_illegal() -> None:
+def test_unreliable_camera_still_decides_with_low_reliability() -> None:
     d = _delivery(28.0)
     unverified = d.model_copy(
         update={"legality": d.legality.model_copy(update={"screened": False})}
     )
     res = throwing(unverified, 120.0, R)
-    assert res.result == "INCONCLUSIVE" and res.reliability == "estimated"
-    front = throwing(_delivery(28.0, view="front"), 120.0, R)
-    assert front.result in ("INCONCLUSIVE", "NOT_DETECTABLE")  # never ILLEGAL front-on
+    assert res.result == "ILLEGAL" and res.reliability == "estimated"
+    assert "Low confidence" in res.reason
 
 
 def test_unmeasured_elbow_is_not_detectable() -> None:
@@ -52,6 +45,29 @@ def test_unmeasured_elbow_is_not_detectable() -> None:
     gone = d.model_copy(update={"legality": d.legality.model_copy(
         update={"measured": False, "verdict": "cannot_judge"})})  # fmt: skip
     assert throwing(gone, 120.0, R).result == "NOT_DETECTABLE"
+
+
+def test_learned_verdict_decides_the_throwing_rule() -> None:
+    """Weak footage (30 fps, front/behind) can't measure the angle, so the learned check's
+    verdict must reach the rule as LEGAL/ILLEGAL instead of NOT_DETECTABLE."""
+    d = _delivery(8.0)
+    weak = d.legality.model_copy(
+        update={
+            "measured": False,
+            "method": "learned",
+            "verdict": "not_legal",
+            "flagged": True,
+            "learned_p_illegal": 0.87,
+            "elbow_extension_deg": 0.0,
+            "verdict_text": "Illegal (learned check). 87% likely illegal.",
+        }
+    )
+    res = throwing(d.model_copy(update={"legality": weak}), 30.0, R)
+    assert res.result == "ILLEGAL" and res.reliability == "estimated"
+    assert res.confidence == "low" and res.measurement is None
+    assert any("Learned check" in e and "87%" in e for e in res.evidence)
+    legal = weak.model_copy(update={"verdict": "legal", "flagged": False, "learned_p_illegal": 0.2})
+    assert throwing(d.model_copy(update={"legality": legal}), 30.0, R).result == "LEGAL"
 
 
 def test_front_foot_no_ball() -> None:
@@ -95,6 +111,4 @@ def test_hand_measured_elbow_decides_the_throwing_rule() -> None:
     res = throwing(d.model_copy(update={"manual_elbow": man}), 120.0, R)
     assert res.result == "ILLEGAL" and res.reliability == "verified" and res.measurement == 26.0
     near = man.model_copy(update={"extension_deg": 16.0})
-    assert throwing(d.model_copy(update={"manual_elbow": near}), 120.0, R).result == (
-        "POSSIBLE_VIOLATION"
-    )
+    assert throwing(d.model_copy(update={"manual_elbow": near}), 120.0, R).result == "ILLEGAL"

@@ -2,6 +2,35 @@
 
 Everything below was measured on real or synthetic footage with known answers. Nothing is estimated.
 
+## Legality procedure — updated 2026-11-29
+
+Legal/illegal now uses the **net-extension procedure from bowlsense-main**
+(`ml/bowlsense/analysis/net_extension.py`): elbow angle at release minus the most-bent angle
+since the upper arm last rose through horizontal (searched 0.7 s back), straightening only,
+over 15° = illegal. Frames are filtered by trust tiers that relax instead of refusing, so every
+delivery with a visible elbow gets Legal or Illegal; weak footage lowers the confidence and says
+why. Arm keypoints are smoothed with a cubic Savitzky–Golay filter (keeps the release peak).
+Below 60 fps the release is read one frame after the detected one (the real release lies
+between frames); at 60+ fps the straightest frame within 10 ms after it.
+
+**Same 36 labelled clips (15 illegal, 21 legal), every version run on the same machine:**
+
+| Version | Correct | Illegal caught | Legal wrongly flagged |
+|---|---|---|---|
+| **Now: net-extension procedure** | **33/36 (91.7%)** | **13/15** | **1/21** |
+| bowlsense-main (its own saved results) | 33/36 (91.7%) | 14/15 | 2/21 |
+| Before the merge (22 Nov, commit 053689c) | 28/36 | 7/15 | 0/21 (1 not measured) |
+| Hybrid angle + learned check (uncommitted, replaced) | 28/36 | 9/15 | 2/21 |
+| 28 Nov committed version | 0 decided (all Inconclusive / Not measurable) | 0/15 | 0/21 |
+| Two-frame check from the Illegal-Bowling repo (not ICC-correct: counts bending) | 34/36 | 14/15 | 1/21 |
+
+The 30 fps late-release frame was chosen on these clips (11/15 → 13/15 illegal caught), so
+treat 91.7% as optimistic for new bowlers. Misses: clips 31 and 32 (illegal, read 14.0°), clip
+9 (legal, read 46°). Synthetic bowlers (120/240 fps, side-on): the Section 10 tests pass
+(8° not flagged, 22° flagged, within ±3°).
+
+The sections below describe the 28 Nov state and are kept for the record.
+
 ## What changed and why (each change was measured before it was kept)
 
 | Problem found on real clips | Fix | Evidence |

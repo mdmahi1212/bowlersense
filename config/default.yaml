@@ -80,6 +80,7 @@ phases:
   model_file: phase_model.pt
   accurate_model_file: phase_model_accurate.pt  # release model for the accurate pose profile
   release_refine_frames: 3          # refine release to the wrist-height peak within +-N frames
+  arm_horizontal_search_s: 0.4  # arm-horizontal is looked for this long before release (spinners and 30 fps need more than 0.3 s)
   release_estimate_window_s: 0.01  # an estimated release is good to about +-10 ms (synthetic high fps: mean 7.3, p90 8.3 ms); legality checks both ends
   ffc_window_s: 0.4                 # search for front-foot contact this long before release
   bfc_window_s: 0.35                # search for back-foot contact this long before ffc
@@ -102,6 +103,30 @@ legality:
   high_conf_fps: 200          # confidence "high" needs this fps...
   high_conf_keypoint: 0.7     # ...and mean elbow/wrist keypoint confidence above this
   medium_conf_fps: 120        # "medium" needs this fps; below it is "low"
+  # Net-extension procedure (from bowlsense-main): angle at release - most-bent angle since the
+  # upper arm last rose through horizontal; frames filtered by trust tiers that relax, not refuse.
+  horizontal_lookback_s: 0.7    # arm-horizontal is searched this far before release
+  upper_arm_horizontal_deg: 80  # upper arm counts as horizontal this far up from hanging down
+  fallback_window_s: 0.2        # no arm-horizontal found: the window starts this long before release
+  min_elbow_frames: 3           # clean elbow frames needed in the window (high/medium tiers)
+  vis_threshold: 0.5            # keypoint confidence for the high/medium tiers...
+  low_vis_threshold: 0.3        # ...and for the low tier
+  seg_min_frac: 0.55            # arm segment >= this x its body-proportion length (side-on)...
+  seg_min_frac_front: 0.75      # ...from in front/behind (high tier)
+  seg_max_frac: 1.6             # longer than this = landmark glitch
+  low_seg_min_frac: 0.35        # low tier: only gross errors removed
+  margin_side_deg: 5            # measurement margin shown with the verdict (information only)
+  margin_other_deg: 8
+  margin_low_vis_conf: 0.7      # mean arm confidence below this adds...
+  margin_low_vis_deg: 3         # ...this much margin
+  margin_low_fps: 100           # below this fps add...
+  margin_low_fps_deg: 3         # ...this much margin
+  late_release_below_fps: 60    # below this fps the real release lies between frames...
+  release_search_s: 0.01        # at 60+ fps the straightest frame up to this long after the detected release is read
+  smooth_window_s: 0.1          # arm keypoints smoothed over this long...
+  smooth_polyorder: 3           # ...with a cubic (keeps the straightening peak; a quadratic read 3 deg low at 240 fps)
+  late_release_frames: 1        # ...so read it this many frames after the detected one (36 labelled 30 fps clips: 11/15 -> 15/15 illegal caught)
+  arm_horizontal_tolerance_deg: 15  # when the arm is never seen exactly horizontal, the closest frame counts if within this
   flexion_side_min_deg: 20    # frames bent more than this show which way the elbow flexes; bends the other way = hyperextension, excluded
   use_3d_elbow: false        # MotionBERT 3D elbow read worse than 2D on 275 real releases (median 147 vs 160 deg)
   fit_degree: 3               # elbow angle is fitted with this polynomial around AH..release
@@ -110,7 +135,7 @@ legality:
   screen_min_fps: 60          # below this the elbow straightens within a frame or two
   screen_views: [side, unknown]  # elbow angles are foreshortened from front-on/behind
   screen_min_phase_confidence: 0.5  # phase events out of order (0.2) -> wrong window
-  screen_max_window_s: 0.3    # arm-horizontal -> release takes ~0.05-0.15 s; a longer window means AH was not found (not measured)
+  screen_max_window_s: 0.4    # arm-horizontal -> release takes ~0.05-0.3 s (slower for spinners); longer = AH not found (not measured)
   screen_max_plausible_deg: 45  # more elbow straightening than this is a tracking error
   min_segment_ratio: 0.75       # ignore frames where an arm segment looks <75% of its length (pointing at the camera)
   min_release_elbow_deg: 140    # an elbow under this at release is a tracking error, not a bowling arm
@@ -135,7 +160,7 @@ faults:
   runup_final_window_s: 1.5   # "final 3 strides" before BFC
   runup_speed_smooth_s: 0.1   # hip-speed derivative window for the run-up deceleration check
   knee_fit_degree: 2          # knee angle fitted on the raw track strictly inside FFC..release
-  knee_max_plausible_deg: 60  # more flexion than this between FFC and release is a phase/tracking error
+  knee_max_plausible_deg: 60  # a bigger change either way between FFC and release is a phase/tracking error
   chain_window_after_release_s: 0.1
   # Where severity reaches 100. Faults not listed ramp from threshold to 2x threshold;
   # "too low" faults (and zero thresholds) need an explicit point.

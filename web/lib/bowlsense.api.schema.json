@@ -2688,7 +2688,7 @@
     },
     "LegalityResult": {
       "additionalProperties": false,
-      "description": "Elbow-extension screening result.\n\n``verdict``: ``legal`` (within the limit), ``not_legal`` (above it) or ``cannot_judge``\n(inconclusive when ``measured``, not measurable when not). ``verdict_text`` says it in\nwords.\n\n``screened`` is False when the clip can't support a trustworthy measurement (low fps,\ncamera view, phase events out of order, implausible value); the verdict is then\nunverified and ``not_screened_reason`` says why.",
+      "description": "Elbow-extension screening result.\n\n``verdict``: ``legal`` (within the limit), ``not_legal`` (illegal: above it) or\n``cannot_judge`` (can't measure). ``confidence`` and ``not_screened_reason`` say how far\nthe measurement can be trusted. ``verdict_text`` says it in words.\n\n``screened`` is False when the clip can't support a trustworthy measurement (low fps,\ncamera view, phase events out of order, implausible value); the verdict is then\nunverified and ``not_screened_reason`` says why.",
       "properties": {
         "elbow_extension_deg": {
           "title": "Elbow Extension Deg",
@@ -2822,6 +2822,27 @@
           ],
           "default": null,
           "title": "Extension Range Deg"
+        },
+        "method": {
+          "default": "angle",
+          "enum": [
+            "angle",
+            "learned"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "learned_p_illegal": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Learned P Illegal"
         }
       },
       "required": [
@@ -2839,7 +2860,9 @@
         "release_elbow_deg",
         "most_bent_deg",
         "most_bent_frame",
-        "extension_range_deg"
+        "extension_range_deg",
+        "method",
+        "learned_p_illegal"
       ],
       "title": "LegalityResult",
       "type": "object"

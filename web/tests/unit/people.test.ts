@@ -45,15 +45,14 @@ describe("person picker", () => {
 import { sessionVerdict, VERDICT_STYLE, verdictWord } from "@/components/LegalityVerdict";
 
 describe("legality verdict", () => {
-  it("is above the limit if any delivery is, within it if any was judged, else inconclusive", () => {
+  it("is illegal if any delivery is, legal if any was measured, else can't measure", () => {
     expect(sessionVerdict(["legal", "not_legal", "cannot_judge"])).toBe("not_legal");
     expect(sessionVerdict(["legal", "cannot_judge"])).toBe("legal");
     expect(sessionVerdict(["cannot_judge"])).toBe("cannot_judge");
   });
-  it("uses the four ICC screening outcomes", () => {
-    expect(VERDICT_STYLE.legal.word).toBe("WITHIN LIMIT");
-    expect(VERDICT_STYLE.not_legal.word).toBe("ABOVE LIMIT");
-    expect(verdictWord("cannot_judge", true)).toBe("INCONCLUSIVE");
-    expect(verdictWord("cannot_judge", false)).toBe("NOT MEASURABLE");
+  it("uses three outcomes: legal, illegal, can't measure", () => {
+    expect(VERDICT_STYLE.legal.word).toBe("LEGAL");
+    expect(VERDICT_STYLE.not_legal.word).toBe("ILLEGAL");
+    expect(verdictWord("cannot_judge")).toBe("CAN'T MEASURE");
   });
 });

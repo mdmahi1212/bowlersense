@@ -114,10 +114,15 @@ def refine_release(
         return centre
 
 
-def find_arm_horizontal(shoulder: FloatArray, elbow: FloatArray, release: int) -> int | None:
-    """The last frame before release where the upper arm crosses horizontal going up."""
+def find_arm_horizontal(
+    shoulder: FloatArray, elbow: FloatArray, release: int, max_back: int | None = None
+) -> int | None:
+    """The last frame before release where the upper arm crosses horizontal going up,
+    searching at most ``max_back`` frames back (the arm-horizontal of *this* delivery, not
+    an earlier arm swing in the run-up)."""
     elev = elevation_angle(shoulder, elbow)
-    for f in range(release - 1, 0, -1):
+    stop = 0 if max_back is None else max(0, release - max_back)
+    for f in range(release - 1, max(stop, 0), -1):
         if elev[f - 1] < 0.0 <= elev[f]:
             return f
     return None
@@ -302,9 +307,10 @@ def detect_phases(
     elif not 0 <= release < n:
         raise InvalidInputError(f"release {release} is outside the {n}-frame sequence.")
 
-    arm_h = find_arm_horizontal(shoulder, elbow, release)
-    if arm_h is None:
-        lo = _clamp(release - round(0.3 * fps), n)
+    search = max(2, round(settings.arm_horizontal_search_s * fps))
+    arm_h = find_arm_horizontal(shoulder, elbow, release, search)
+    if arm_h is None:  # never seen crossing (foreshortened, a missed frame): closest approach
+        lo = _clamp(release - search, n)
         elev = np.abs(elevation_angle(shoulder[lo:release], elbow[lo:release]))
         arm_h = lo + int(np.nanargmin(elev)) if np.isfinite(elev).any() else max(release - 1, 0)
         notes.append("arm never crossed horizontal before release; used the closest frame")

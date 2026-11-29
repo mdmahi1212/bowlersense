@@ -30,9 +30,8 @@ def _t(frames: Sequence[int], fps: float) -> list[float]:
 def throwing(d: DeliveryMetrics, fps: float, cfg: RulesSettings) -> RuleResult:
     """Illegal bowling action (ICC regulation): elbow extension between the bowling arm
     reaching horizontal and ball release, hyperextension excluded, against the limit
-    (15 deg). 2D video is screening: ILLEGAL needs a verified measurement clearly beyond the
-    limit plus its error margin; a range that crosses the limit because the release frame is
-    only estimated is INCONCLUSIVE."""
+    (15 deg). Three outcomes: LEGAL, ILLEGAL, or NOT_DETECTABLE (can't measure); the
+    reliability (verified / estimated) and confidence say how far it can be trusted."""
     leg = d.legality
     base = {
         "rule_id": "THROWING",
@@ -54,18 +53,24 @@ def throwing(d: DeliveryMetrics, fps: float, cfg: RulesSettings) -> RuleResult:
     if man is not None:  # measured by hand: decides, with a small clicking margin
         m_frames = [d.clip_start + man.most_bent_frame, d.clip_start + man.release_frame]
         over = man.extension_deg > leg.threshold_deg
-        clear = man.extension_deg > leg.threshold_deg + cfg.manual_margin_deg
-        result = "ILLEGAL" if clear else "POSSIBLE_VIOLATION" if over else "LEGAL"
+        result = "ILLEGAL" if over else "LEGAL"
         return RuleResult(
             **base, result=result, measurement=round(man.extension_deg, 1),
             confidence="high" if fps >= cfg.high_fps else "medium", reliability="verified",
             reason="Measured by hand on the video: "
-            + {"LEGAL": "within the limit.", "ILLEGAL": "clearly over the limit.",
-               "POSSIBLE_VIOLATION": "over the limit by less than the clicking margin."}[result],
+            + {"LEGAL": "within the limit.", "ILLEGAL": "over the limit."}[result],
             evidence=[f"Hand-measured elbow {min(man.angles_deg):.0f} deg at its most bent and "
                       f"{man.angles_deg[-1]:.0f} deg at release ({len(man.frames)} frames)."],
             frames=m_frames, timestamps_s=_t(m_frames, fps),
         )  # fmt: skip
+    if leg.method == "learned":  # weak footage: the learned check decided
+        if leg.learned_p_illegal is not None:
+            evidence.append(f"Learned check: {leg.learned_p_illegal:.0%} likely illegal.")
+        return RuleResult(**base, result="ILLEGAL" if leg.flagged else "LEGAL",
+                          measurement=round(leg.elbow_extension_deg, 1) if leg.measured
+                          else None, confidence="low", reliability="estimated",
+                          reason=leg.verdict_text, evidence=evidence, frames=abs_frames,
+                          timestamps_s=_t(abs_frames, fps))  # fmt: skip
     if not leg.measured:
         return RuleResult(**base, result="NOT_DETECTABLE", measurement=None, confidence="low",
                           reliability="unavailable", reason=leg.verdict_text, evidence=evidence,
@@ -81,28 +86,15 @@ def throwing(d: DeliveryMetrics, fps: float, cfg: RulesSettings) -> RuleResult:
         evidence.append(
             f"Release estimated, not seen: {lo:.1f}-{hi:.1f} deg across its uncertainty."
         )
-    if leg.straddles_limit():  # the uncertain release frame alone decides it
-        return RuleResult(**base, result="INCONCLUSIVE", measurement=round(ext, 1),
-                          confidence="low", reliability="estimated", reason=leg.verdict_text,
-                          evidence=evidence, frames=abs_frames,
-                          timestamps_s=_t(abs_frames, fps))  # fmt: skip
-    if not leg.screened:  # camera angle / fps / phases: can't confirm either way
-        result, reliability = "INCONCLUSIVE", "estimated"
-    elif ext <= leg.threshold_deg:
-        result, reliability = "LEGAL", "verified"
-    elif ext > leg.threshold_deg + margin:
-        result, reliability = "ILLEGAL", "verified"
-    else:
-        result, reliability = "POSSIBLE_VIOLATION", "verified"
-    reason = {
-        "LEGAL": "The elbow straightened within the limit.",
-        "ILLEGAL": "The elbow straightened clearly beyond the limit plus the measurement margin "
-        "(2D video screening, not the official 3D test).",
-        "POSSIBLE_VIOLATION": "Over the limit but within the measurement margin: review it "
-        "(the official test uses 3D motion capture).",
-        "INCONCLUSIVE": "This clip can't measure the elbow reliably (camera angle or frame "
-        "rate), so it can't confirm the action either way. Re-film side-on at 120+ fps.",
-    }[result]
+    over = ext > leg.threshold_deg
+    result = "ILLEGAL" if over else "LEGAL"
+    reliability = "verified" if leg.screened else "estimated"
+    reason = (
+        ("The elbow straightened more than the limit." if over
+         else "The elbow straightened within the limit.")
+        + ("" if leg.screened else f" Low confidence: {leg.not_screened_reason or ''}".rstrip())
+        + " (2D video screening, not the official 3D test.)"
+    )  # fmt: skip
     return RuleResult(**base, result=result, measurement=round(ext, 1),
                       confidence=leg.confidence, reliability=reliability,
                       reason=reason, evidence=evidence, frames=abs_frames,
